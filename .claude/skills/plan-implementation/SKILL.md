@@ -147,6 +147,12 @@ Read the applicable repository instructions and inspect the authoritative code, 
 tests, and existing records before choosing implementation steps. Do not create a plan from
 filenames, issue prose, or remembered architecture alone.
 
+During planning or execution, as soon as you determine that source code is needed to verify an
+installed component's behavior and the matching revision is outside the authorized scope, ask
+the user for read access to that revision and for the checkout location if unknown. Make this
+request before trying to infer behavior from the installed binaries. Use package metadata or
+binary fingerprints to identify the installed build when useful.
+
 When the user chose a plan, inspect enough evidence to make it truthful and materialize it before
 the first production edit. Mark unresolved facts as assumptions or investigation steps instead of
 inventing implementation details.
