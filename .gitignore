@@ -194,6 +194,9 @@
 !/scripts/performance-monitoring/
 !/scripts/performance-monitoring/**
 
+!/scripts/local-observability/
+!/scripts/local-observability/**
+
 /scripts/**/.env*
 !/scripts/gnome-keyring-build/
 !/scripts/gnome-keyring-build/build.Dockerfile

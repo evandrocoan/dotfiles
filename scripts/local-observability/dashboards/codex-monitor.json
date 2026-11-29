@@ -1,0 +1,1295 @@
+{
+  "uid": "codex-monitor",
+  "title": "Codex Monitor",
+  "description": "Fila, revisões, falhas e saúde das revisões automáticas locais.",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "America/Sao_Paulo",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "tags": [
+    "local-services",
+    "codex"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "project",
+        "label": "Projeto contém",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "reviewer",
+        "label": "Revisor",
+        "type": "custom",
+        "query": "Todos,claude,codex",
+        "current": {
+          "text": "Todos",
+          "value": "Todos"
+        },
+        "options": [
+          {
+            "text": "Todos",
+            "value": "Todos",
+            "selected": true
+          },
+          {
+            "text": "claude",
+            "value": "claude",
+            "selected": false
+          },
+          {
+            "text": "codex",
+            "value": "codex",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Na fila",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "pending",
+              "text": "Na fila",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Em execução",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "running",
+              "text": "Em execução",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Jobs com falha atual",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "failed_jobs",
+              "text": "Jobs com falha atual",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "MRs aguardando resposta",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "held_mrs",
+              "text": "MRs aguardando resposta",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Revisões observadas",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "completed_reviews",
+              "text": "Revisões observadas",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Tentativas com falha observadas",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "failed_attempts",
+              "text": "Tentativas com falha observadas",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Coleta atualizada",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/status",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "data_fresh",
+              "text": "Coleta atualizada",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DESATUALIZADA"
+                },
+                "1": {
+                  "text": "OK"
+                }
+              }
+            }
+          ],
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Ciclo atrasado ou desconhecido",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/summary",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "monitor_cycle_stale",
+              "text": "Ciclo atrasado ou desconhecido",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "Indisponível"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "title": "Evolução da fila",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "codex_monitor_pending",
+          "legendFormat": "Na fila"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "codex_monitor_running",
+          "legendFormat": "Em execução"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "codex_monitor_failed_jobs",
+          "legendFormat": "Com falha"
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "local-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Revisões observadas por revisor",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "sum by (reviewer) (codex_monitor_reviews_completed_total)",
+          "legendFormat": "{{reviewer}}"
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "local-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Fila e execução — filtros por projeto e revisor",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/jobs?project=${project:percentencode}&reviewer=${reviewer:percentencode}&state=active",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "sequence",
+              "text": "Posição",
+              "type": "number"
+            },
+            {
+              "selector": "project",
+              "text": "Projeto",
+              "type": "string"
+            },
+            {
+              "selector": "mr",
+              "text": "MR",
+              "type": "number"
+            },
+            {
+              "selector": "title",
+              "text": "Título",
+              "type": "string"
+            },
+            {
+              "selector": "kind",
+              "text": "Tipo",
+              "type": "string"
+            },
+            {
+              "selector": "state",
+              "text": "Estado",
+              "type": "string"
+            },
+            {
+              "selector": "reviewers",
+              "text": "Revisores",
+              "type": "string"
+            },
+            {
+              "selector": "wait_reason",
+              "text": "Espera",
+              "type": "string"
+            },
+            {
+              "selector": "error",
+              "text": "Último erro do job",
+              "type": "string"
+            },
+            {
+              "selector": "url",
+              "text": "GitLab",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GitLab"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Abrir MR",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Posição",
+            "desc": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "title": "Tentativas com falha retidas na fila — atuais e rodadas anteriores",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/stages?project=${project:percentencode}&reviewer=${reviewer:percentencode}&state=failed",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "project",
+              "text": "Projeto",
+              "type": "string"
+            },
+            {
+              "selector": "mr",
+              "text": "MR",
+              "type": "number"
+            },
+            {
+              "selector": "reviewer",
+              "text": "Revisor",
+              "type": "string"
+            },
+            {
+              "selector": "historical",
+              "text": "Rodada arquivada",
+              "type": "boolean"
+            },
+            {
+              "selector": "error",
+              "text": "Erro",
+              "type": "string"
+            },
+            {
+              "selector": "session",
+              "text": "Conversa nativa",
+              "type": "string"
+            },
+            {
+              "selector": "unit",
+              "text": "Unidade Claude",
+              "type": "string"
+            },
+            {
+              "selector": "stage",
+              "text": "Etapa",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 13,
+      "title": "Revisões concluídas por MR e revisor — acumulado observado",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/reviews?project=${project:percentencode}&reviewer=${reviewer:percentencode}&state=",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "origin",
+              "text": "GitLab",
+              "type": "string"
+            },
+            {
+              "selector": "repository_id",
+              "text": "ID projeto",
+              "type": "number"
+            },
+            {
+              "selector": "project",
+              "text": "Projeto",
+              "type": "string"
+            },
+            {
+              "selector": "mr",
+              "text": "MR",
+              "type": "number"
+            },
+            {
+              "selector": "reviewer",
+              "text": "Revisor",
+              "type": "string"
+            },
+            {
+              "selector": "completed",
+              "text": "Concluídas",
+              "type": "number"
+            },
+            {
+              "selector": "failed_attempts",
+              "text": "Tentativas com falha",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 14,
+      "title": "Rodadas concluídas na fila atual",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/jobs?project=${project:percentencode}&reviewer=${reviewer:percentencode}&state=reviewed",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "project",
+              "text": "Projeto",
+              "type": "string"
+            },
+            {
+              "selector": "mr",
+              "text": "MR",
+              "type": "number"
+            },
+            {
+              "selector": "kind",
+              "text": "Tipo",
+              "type": "string"
+            },
+            {
+              "selector": "head",
+              "text": "Commit",
+              "type": "string"
+            },
+            {
+              "selector": "outcome",
+              "text": "Resultado",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 15,
+      "title": "Saúde do monitor — falhas de observação são distintas das falhas de revisão",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/tables/health",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "status",
+              "text": "Estado",
+              "type": "string"
+            },
+            {
+              "selector": "kind",
+              "text": "Condição",
+              "type": "string"
+            },
+            {
+              "selector": "message",
+              "text": "Detalhe",
+              "type": "string"
+            },
+            {
+              "selector": "failures",
+              "text": "Ocorrências",
+              "type": "number"
+            },
+            {
+              "selector": "threshold",
+              "text": "Limiar de alerta",
+              "type": "number"
+            },
+            {
+              "selector": "check",
+              "text": "Identificação",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 16,
+      "title": "Como interpretar",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Indicadores do topo são globais; os filtros atuam nas tabelas. Revisões observadas incluem o histórico retido na primeira coleta e os resultados capturados depois. Eventos agrupados não contam como revisão. Falhas históricas continuam visíveis após recuperação. O monitor normalmente consolida execuções a cada 15 minutos; o painel consulta os dados exportados a cada 30 segundos. Coleta ou ciclo desatualizado significa que os números podem estar antigos."
+      }
+    },
+    {
+      "id": 17,
+      "title": "Estado da coleta local",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 24,
+        "h": 5
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/codex-monitor/status",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "fresh",
+              "text": "Atualizada",
+              "type": "boolean"
+            },
+            {
+              "selector": "age_seconds",
+              "text": "Segundos desde o último sucesso",
+              "type": "number"
+            },
+            {
+              "selector": "collection_error",
+              "text": "Erro da coleta",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

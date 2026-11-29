@@ -1,0 +1,103 @@
+name: local-observability
+
+x-runtime: &runtime
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  logging:
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: "2"
+
+services:
+  api:
+    <<: *runtime
+    build:
+      context: ..
+      dockerfile: local-observability/Dockerfile
+      target: api
+    volumes:
+      - ${OBSERVABILITY_STATE:?Run start_local_observability.py}/snapshots:/snapshots:ro
+    ports:
+      - 127.0.0.1:${OBSERVABILITY_API_PORT:-3011}:8080
+    mem_limit: 128m
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    healthcheck:
+      test: [CMD, /opt/venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  prometheus:
+    <<: *runtime
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - 127.0.0.1:${OBSERVABILITY_PROMETHEUS_PORT:-9095}:9090
+    mem_limit: 256m
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /bin/promtool, check, ready, --url=http://127.0.0.1:9090]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    <<: *runtime
+    build:
+      context: ..
+      dockerfile: local-observability/Dockerfile
+      target: grafana
+    environment:
+      # Grafana and its bundled Go plugins share this bounded thread budget.
+      GOMAXPROCS: "2"
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/codex-monitor.json
+    secrets: [grafana-admin-password]
+    volumes:
+      - ./provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
+    ports:
+      - 127.0.0.1:${OBSERVABILITY_GRAFANA_PORT:-3005}:3000
+    mem_limit: 384m
+    pids_limit: 256
+    depends_on:
+      api:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+secrets:
+  grafana-admin-password:
+    file: ${OBSERVABILITY_CONFIG:?Run start_local_observability.py}/grafana-admin-password
+
+volumes:
+  grafana-data:
+  prometheus-data:

@@ -32,6 +32,7 @@ To debug any ShellScript, just add `set -x` after the shell bang: https://stacko
     - [Install XFCE from sources](#install-xfce-from-sources)
     - [Hide the Xfce unread notification badge](#hide-the-xfce-unread-notification-badge)
     - [Vim style cheat](#vim-style-cheat)
+    - [Local service dashboards](#local-service-dashboards)
     - [Historical performance monitoring](#historical-performance-monitoring)
       - [Desktop disk-space notifications](#desktop-disk-space-notifications)
       - [Host swap and thrashing notifications](#host-swap-and-thrashing-notifications)
@@ -1522,7 +1523,7 @@ and can also be started manually from the Actions tab. Run the same gate locally
 #!/usr/bin/env bash
 set -euo pipefail
 cd scripts
-poetry install --only skill-tests --no-interaction
+poetry install --only skill-tests,monitor-tools,observability --no-interaction
 poetry run bash run_repository_tests.sh
 ```
 
@@ -1886,6 +1887,107 @@ Neither procedure clears the notification history. To hide the badge again, reru
    1. http://vimdoc.sourceforge.net/htmldoc/change.html#registers
    1. https://stackoverflow.com/questions/9166328/how-to-copy-selected-lines-to-clipboard-in-vim
 
+
+### Local service dashboards
+
+The local Grafana dashboard starts with Codex Monitor and can accept other custom service
+collectors. Open [Codex Monitor](http://127.0.0.1:3005/d/codex-monitor/codex-monitor) to see the
+queue, current failures, completed reviews per MR/reviewer, earlier failed attempts and monitor
+health. Viewing does not require a login. Grafana, Prometheus and the query API listen on loopback.
+They complement the existing [host performance monitoring](#historical-performance-monitoring).
+
+The [collector and API](scripts/observability.py) reuse the monitor's authoritative offline status
+reader. Only the user collector reads private native configuration and queue state; the API
+container sees a sanitized snapshot mounted read-only. Collection never ticks the monitor,
+launches reviews, changes registrations or acknowledges alerts. Desktop alerts remain independent.
+The collector samples every minute; Grafana refreshes every 30 seconds. The underlying monitor
+normally consolidates native execution on its existing 15-minute schedule.
+
+Install or update and start the stack using the existing Docker/Compose and Poetry tools:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+python3 ~/scripts/start_local_observability.py start
+```
+
+The [launcher](scripts/start_local_observability.py) builds the images, creates private settings
+under `~/.config/local-observability/`, installs the collector's user units and starts the stack.
+It preserves existing settings and refuses to overwrite operator-edited installed units. After
+reviewing a changed unit, copy that specific file from `scripts/install/systemd/user/` to
+`~/.config/systemd/user/`, reload the user manager, and repeat startup. Docker restores running
+containers after a daemon restart; the enabled user timer resumes collection with the user manager.
+Use `poetry install --with observability --no-interaction` from `scripts/` if also running the API
+or its tests directly in the existing Poetry environment; the container installs its own locked
+optional group during its build.
+
+The bootstrap administrator is `admin`; its generated password is stored in
+`~/.config/local-observability/grafana-admin-password`. The parent directory is private and the
+file is mounted only into Grafana. The dashboard and data sources are provisioned from
+[scripts/local-observability/](scripts/local-observability/); edit those sources and restart to
+change the managed dashboard. Port overrides can be adjusted in the private `compose.env` file;
+the launcher prints the resolved dashboard URL. Leave its generated state/config paths unchanged so
+the collector and API
+continue using the same directory. Do not expose these endpoints beyond loopback without a separate
+access design.
+
+Totals mean **observed completed reviewer stages**: the retained current-generation history at
+first collection plus results seen in later successful samples. Questions, explanations and
+coalesced administrative events do not count. A durable collector ledger deduplicates stage
+identities across repeated sampling and retains totals when queue history rotates or a fresh
+monitor generation is activated. Failed attempts remain counted after a later success; current
+failed-job indicators use the latest effective reviewer results. The tables distinguish code and
+discussion rounds. Events already removed before initial collection, or removed during a collection
+outage, cannot be reconstructed. The coverage start is available in the API summary.
+
+Prometheus retains sampled metrics under both an age and a size budget configured in
+[Compose](scripts/local-observability/compose.yaml). Its volume and Grafana's settings volume
+survive ordinary stops and rebuilds. The observation ledger stays under
+`~/.local/state/local-observability/`, outside queue rotation. Back up that directory and the two
+named volumes to preserve the complete dashboard state. Metric identity uses the GitLab origin,
+authenticated repository ID, MR and reviewer, so renaming a project does not split totals. Project
+paths are display labels. Session IDs remain in tables;
+errors are exported only as operational categories. Full native finals, questions and arbitrary
+health/job error text stay in the private monitor records.
+
+An unsuccessful or stale collector is explicitly reported. The API keeps last known tables for
+investigation but stops exporting their business metrics once stale; Grafana's freshness indicator
+must be checked before interpreting old values. Monitor-cycle freshness is shown separately, using
+the current boot and the monitor checker's monotonic health validation. Its expected cycle defaults
+to the installed timer cadence,
+independently of the analysis TOML inventory interval. If changing that timer cadence, adjust
+`--cycle-seconds` in the collector unit's `ExecStart` as well as the desktop checker.
+For diagnosis:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+python3 ~/scripts/start_local_observability.py status
+journalctl --user -u local-observability-collect.service -n 50 --no-pager
+curl --fail http://127.0.0.1:3011/api/v1/services
+```
+
+The API exposes `/api/v1/services`, `/api/v1/services/{service}/status`,
+`/api/v1/services/{service}/tables/{table}` and `/metrics`. Start a future collector by exporting
+its own named snapshot with the same versioned envelope as `observability.py`: collection status,
+success timestamp, freshness threshold and named row tables. Its JSON tables and source freshness
+appear through the same API without adding another web server. Add its dashboard/data source
+queries under the existing provisioning directory; add explicitly defined domain metrics to the
+API when historical charts are needed. New collectors must retain their own read-only boundary.
+
+To stop this feature while preserving its history:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+python3 ~/scripts/start_local_observability.py stop
+```
+
+For removal, stop it first, remove its two installed collector units and reload the user manager.
+Run Compose `down` using the private `compose.env` and the `scripts/local-observability/` project
+directory to remove only this stack's stopped containers/network. Keep its volumes, private
+configuration and observation ledger unless deliberately discarding their history. Existing
+Codex Monitor and Netdata services are independent of this stack.
 
 ### Historical performance monitoring
 

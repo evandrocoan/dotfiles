@@ -34,6 +34,13 @@ mcp = "^2.3.0"
 websockets = "^10.4"
 tomlkit = "0.15.2"
 
+[tool.poetry.group.observability]
+optional = true
+
+[tool.poetry.group.observability.dependencies]
+fastapi = "*"
+uvicorn = "*"
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "core-dump-filter"]
 pythonpath = ["."]

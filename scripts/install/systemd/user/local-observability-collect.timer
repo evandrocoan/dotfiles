@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh local dashboard observations every minute
+
+[Timer]
+OnStartupSec=15s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=local-observability-collect.service
+
+[Install]
+WantedBy=timers.target
