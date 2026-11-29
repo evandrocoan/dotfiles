@@ -390,7 +390,14 @@ def monitor_sources(config):
         # Read again after witnessing the referenced analysis file, so a source
         # replacement during the first load cannot bind stale derived values.
         current = _monitor_support()['mq_config'](path)
+    if current['generation_status']=='needs_activation':
+        raise RuntimeError('monitor activation is required before preparing permission migration')
+    sources.append(witness(Path(current['generation_path'])))
+    current = _monitor_support()['mq_config'](path)
+    if current['generation_status']=='needs_activation':
+        raise RuntimeError('monitor activation is required before preparing permission migration')
     for key in ('codex_home', 'queue_file', 'state_file', 'gitlab_url',
+                'generation_path', 'generation_status', '_queue_base_file',
                 '_socket_alias', 'analysis_config'):
         if current.get(key) != config.get(key):
             raise RuntimeError('monitor configuration selection changed; prepare again')
@@ -407,7 +414,7 @@ def prepare_artifact(config, contexts, reports, requirements, *, native_paths,
     monitor_inputs = monitor_sources(config)
     alias = str(Path(config['_socket_alias']))
     cold_config = {key: config[key] for key in ('codex_home', 'queue_file', 'state_file', 'gitlab_url')}
-    cold_config.update(socket=alias, _socket_alias=alias)
+    cold_config.update(socket=alias, _socket_alias=alias, generation=config.get('generation'))
     authority = MonitorColdStart(cold_config, native_paths)
     original = monitor_config_snapshot(authority)
     if original[0] is None:

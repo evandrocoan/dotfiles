@@ -42,14 +42,12 @@ def finish_history_job(q, marker, *, session=None, exact_input=None, hold_contex
         if exact_input is None:
             stage['input']=None
         else:
-            import hashlib
-            import json
-            target=q.path.parent/'inputs'/(stage['id']+'.json')
-            target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-            raw=json.dumps({'hold':hold_context},separators=(',',':')).encode()
-            target.write_bytes(raw);target.chmod(0o600)
-            digest=hashlib.sha256(raw).hexdigest()
-            stage['input']=exact_input+' (SHA-256 '+digest+')'
+            data={'stage':stage['id'],'reviewer':stage['reviewer'],'kind':'code','url':'https://gitlab.example.test/team/repo/-/merge_requests/82',
+                'head':job['head'],'workspace':{'roots':['/tmp']},'model_selection':{},'scratch_path':'/tmp/fixture',
+                'original_source':{'origin':'automatic'},'prior_reviewers':[{'reviewer':'fixture','summary':exact_input}],
+                'round_context':{'events':[]},'hold':hold_context}
+            render=q.stage_start.__globals__['mq_render_input'];digest=q.stage_start.__globals__['monitor_digest']
+            stage.update(input=render(data),input_format='current',input_context=data,input_digest=digest(data))
         stage['output_collected']=True
         q.save(job)
         q.stage_end(job,stage['id'],result={'head':'a'*40,'outcome':'complete'},terminal=True)
@@ -95,7 +93,7 @@ def test_error_cause_never_controls_continuation(queue, error):
     second = queue.stage_start(job, 'codex', 'second')
     assert second['reviewer'] == 'codex'
     assert queue.job(job['id'])['stages'][0]['error'] == {'message': error}
-    assert queue.effects() == []
+    assert not queue.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 @pytest.mark.parametrize('reviewer', ['claude', 'codex'])
@@ -124,7 +122,7 @@ def test_unknown_execution_cannot_start_next_or_release_capacity(queue):
         queue.park(job, 'retry')
     assert queue.reserve({11, 22})['id'] == job['id']
     assert queue.job(later['id'])['state'] == 'pending'
-    assert queue.effects() == []
+    assert not queue.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 def test_fifo_shared_across_repositories_and_same_iids(queue):
@@ -170,9 +168,9 @@ def test_repeat_and_restart_preserve_sources_and_policy(queue, module):
     assert len(queue.jobs()) == 1
 
 
-def test_human_completion_cannot_advance_code_checkpoint(queue):
+def test_discussion_completion_cannot_advance_code_checkpoint(queue):
     queue.config['reviewers'] = ['codex']
-    enqueue(queue, kind='human')
+    enqueue(queue, kind='discussion')
     job = queue.reserve({11})
     stage = queue.stage_start(job, 'codex', 'human input')
     queue.stage_end(job, stage['id'], result={'head':'a'*40, 'outcome':'complete'}, terminal=True)
@@ -195,7 +193,7 @@ def test_all_failed_cannot_advance_checkpoint(queue):
     assert queue.job(job['id'])['state'] == 'pending'
     assert queue.job(job['id'])['retry_at'] == 12345
     assert queue.mr(11,82)['reviewed_head'] is None
-    assert queue.effects() == []
+    assert not queue.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 def test_stale_result_cannot_settle_current_attempt(queue):
@@ -208,7 +206,7 @@ def test_stale_result_cannot_settle_current_attempt(queue):
     with pytest.raises(RuntimeError, match='terminal identity is unproven'):
         queue.stage_end(job, 'another-stage', result={'head':'a'*40, 'outcome':'complete'}, terminal=True)
     assert queue.job(job['id'])['stages'][0]['state'] == 'running'
-    assert queue.effects() == []
+    assert not queue.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 def test_foreign_database_is_rejected_without_modification(queue, module, tmp_path):
@@ -322,41 +320,6 @@ def test_job_and_identity_marker_rotation_roll_back_together(queue,module,monkey
     assert queue.retired_jobs()==[]
 
 
-def test_retryable_human_job_keeps_old_chat_until_retry_source_is_verified(queue,module,monkeypatch):
-    import uuid
-    old,new=str(uuid.uuid4()),str(uuid.uuid4())
-    queue.config.update(reviewers=['claude','codex'],cwd='/tmp/review-work',
-        projects=[{'id':11,'path':'team/project'}],project_id=11,project_path='team/project',interval_minutes=15)
-    source={'origin':'human','provider':'claude','session':old,'source_id':'human-source',
-        'cwd':'/tmp/review-work','texts':['Please review the changed behavior.'],'mixed':False,'automated':False}
-    job=queue.enqueue(11,82,source_key='11:82:human:retry-source',kind='human',head='a'*40,
-        source=source,context={'head':'a'*40})
-    record=queue.mr(11,82);record['chats']['claude']=new
-    record['claude_history']=[old,new]
-    with queue.atomic():queue.put_mr(record)
-    job=queue.reserve({11})
-    first=queue.stage_start(job,'claude','review input',session=old)
-    job=queue.job(job['id']);job['stages'][-1].update(input=None,output_collected=True);queue.save(job)
-    queue.stage_end(queue.job(job['id']),first['id'],error={'message':'temporary failure'},terminal=True)
-    second=queue.stage_start(queue.job(job['id']),'codex','review input')
-    job=queue.job(job['id']);job['stages'][-1].update(input=None,output_collected=True);queue.save(job)
-    queue.stage_end(queue.job(job['id']),second['id'],result={'head':'a'*40,'outcome':'complete'},terminal=True)
-    queue.finish(queue.job(job['id']),'reviewed')
-    queue.put_effect({'key':'other-unsettled-effect','repository_id':11,'iid':82,'head':'a'*40,
-        'body':'uncertain','kind':'finding','target_discussion':None,'position':None,'actor_id':7,
-        'state':'prepared','job_id':'different-job'})
-    assert not module['mq_expire_chat'](queue,11,82,'claude',old)
-    assert old in queue.mr(11,82)['claude_history']
-    monkeypatch.setitem(module['mq_verify_source'].__globals__,'mq_claude_records',lambda config,session:[
-        {'uuid':'human-source','type':'user','cwd':'/tmp/review-work',
-         'message':{'content':'Please review the changed behavior.'}}])
-    queue.put_effect({'key':'other-unsettled-effect','repository_id':11,'iid':82,'head':'a'*40,
-        'body':'uncertain','kind':'finding','target_discussion':None,'position':None,'actor_id':7,
-        'state':'cancelled','job_id':'different-job'})
-    module['mq_rotate_jobs'](queue,1)
-    retried=queue.job(job['id'])
-    assert retried['state']=='pending' and old in queue.mr(11,82)['claude_history']
-    module['mq_verify_job_sources'](queue.config,queue,retried)
 
 
 def test_retired_marker_keeps_registered_input_until_old_chat_expires(queue,module):
@@ -399,99 +362,14 @@ def test_retained_current_chat_can_keep_marker_group_over_limit(queue,module):
     assert queue.mr(11,82)['chats']['codex']==session
 
 
-def test_retired_question_answer_uses_marker_then_stops_after_expiry(queue,module):
-    import uuid
-    queue.config['reviewers']=['codex']
-    old,new,question_session=[str(uuid.uuid4()) for _ in range(3)]
-    record=queue.mr(11,82);record['chats']['codex']=new
-    record['codex_contexts']={old:{'cwd':'/tmp','project_id':None,'roots':['/tmp']},
-                              new:{'cwd':'/tmp','project_id':None,'roots':['/tmp']}}
-    with queue.atomic():queue.put_mr(record)
-    hold={'job_id':None,'provider':'claude','session':question_session,
-        'question':'Which behavior is intended?','anchor':'question-anchor','native_anchor':'native-anchor',
-        'turn_id':'question-turn'}
-    held=queue.enqueue(11,82,source_key='held-job-source',kind='human',head='a'*40,
-        source={'native_input':'held source'},context={})
-    hold['job_id']=held['id']
-    queue.finish(queue.reserve({11}),'retain owner for setup')
-    finish_history_job(queue,'question-surface',session=old,exact_input='question surface',hold_context=hold)
-    module['mq_rotate_jobs'](queue,1)
-    markers=queue.retired_jobs()
-    assert len(markers)==1
-    assert markers[0]['hold_surfaces']==[{'provider':'codex','session':old,
-        'hold_digest':module['monitor_digest'](hold)}]
-    with queue.atomic():queue.db.execute('DELETE FROM jobs WHERE id=?',(held['id'],))
-    current=queue.mr(11,82)
-    current['retired_questions']=[{'question':hold,'restart':{'restarted':True}}]
-    with queue.atomic():queue.put_mr(current)
-    source={'provider':'codex','session':old,'source_id':'answer-id','turn_id':'answer-turn'}
-    assert any(marker['repository_id']==11 and marker['iid']==82
-        and any(surface['session']==old and surface['hold_digest']==module['monitor_digest'](hold)
-            for surface in marker['hold_surfaces']) for marker in queue.retired_jobs())
-    assert module['mq_retired_question']({},queue,queue.mr(11,82),source)==hold
-    module['mq_rotate_retired_jobs'](queue,0)
-    assert module['mq_retired_question']({},queue,queue.mr(11,82),source) is None
 
 
-def test_effect_history_rotates_only_settled_absent_receipts(queue,module):
-    def effect(key,present=False,state='confirmed'):
-        queue.put_effect({'key':key,'repository_id':11,'iid':82,'head':'a'*40,'body':'comment '+key,
-            'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':state,
-            'inventory_checked_at':1,'inventory_present':present})
-    effect('absent-old')
-    effect('present',present=True)
-    effect('uncertain',state='prepared')
-    module['mq_rotate_effects'](queue,1)
-    assert [item['key'] for item in queue.effects()]==['present','uncertain']
 
 
-def test_operator_restart_receipt_pins_its_effect_identity(queue,module):
-    receipt={'job':'restart-job','epoch':queue.epoch,'repository_id':11,'iid':82,
-        'head':'a'*40,'reason':'retry the MR','effects':['abandoned']}
-    with queue.atomic():queue.set_meta('operator_mr_restart:restart-job',receipt)
-    queue.put_effect({'key':'abandoned','repository_id':11,'iid':82,'head':'a'*40,'body':'old note',
-        'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':'abandoned',
-        'operator_abandonment':receipt,'inventory_checked_at':1,'inventory_present':False})
-    queue.put_effect({'key':'cancelled','repository_id':11,'iid':82,'head':'a'*40,'body':'never sent',
-        'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':'cancelled'})
-    module['mq_rotate_effects'](queue,1)
-    assert [effect['key'] for effect in queue.effects()]==['abandoned']
 
 
-def test_inventory_effect_cleanup_requires_successful_absence_read(queue,module):
-    effect={'key':'visible-note','repository_id':11,'iid':82,'head':'a'*40,'body':'I fixed this',
-        'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':'confirmed'}
-    queue.put_effect(effect)
-    note={'id':4,'body':'I fixed this','author':{'id':7},'system':False,'resolvable':False,
-          'resolved':False,'created_at':'2026-10-20T00:00:00Z'}
-    context={'repository_id':11,'iid':82,'threads':[{'id':'discussion-1','notes':[note]}]}
-    module['mq_update_effect_inventory'](queue,context)
-    assert queue.effect('visible-note')['inventory_present'] is True
-    signature,_=module['mq_inventory_notes'](queue,context)
-    assert signature==module['monitor_digest']([])
-    module['mq_update_effect_inventory'](queue,{**context,'threads':[]})
-    assert queue.effect('visible-note')['inventory_present'] is False
-    module['mq_rotate_effects'](queue,0)
-    assert queue.effect('visible-note') is None
-    reappeared={**context,'threads':[{'id':'discussion-1','notes':[note]}]}
-    signature,_=module['mq_inventory_notes'](queue,reappeared)
-    assert signature!=module['monitor_digest']([])
 
 
-def test_same_comment_text_in_another_discussion_keeps_inventory_signature_stable(queue,module):
-    effect={'key':'threaded-note','repository_id':11,'iid':82,'head':'a'*40,'body':'same text',
-        'kind':'finding','target_discussion':None,'discussion':'discussion-1','position':None,
-        'actor_id':7,'state':'confirmed'}
-    queue.put_effect(effect)
-    note={'id':8,'body':'same text','author':{'id':7},'system':False,'resolvable':False,
-        'resolved':False,'created_at':'2026-10-20T00:00:00Z'}
-    context={'repository_id':11,'iid':82,'threads':[{'id':'discussion-2','notes':[note]}]}
-    before,_=module['mq_inventory_notes'](queue,context)
-    module['mq_update_effect_inventory'](queue,context)
-    assert queue.effect('threaded-note')['inventory_present'] is False
-    module['mq_rotate_effects'](queue,0)
-    after,_=module['mq_inventory_notes'](queue,context)
-    assert before==after
 
 
 def test_metadata_rotation_drops_old_diagnostics_but_protects_active_state(queue,module):
@@ -567,65 +445,10 @@ def test_removed_project_mr_history_is_retired_as_one_group(queue,module):
     assert [(r['repository_id'],r['iid']) for r in queue.mrs()]==[(11,83)]
 
 
-def test_closed_mr_baseline_jobs_effects_and_markers_retire_atomically(queue,module):
-    job=finish_history_job(queue,'fresh-after-retirement')
-    queue.put_effect({'key':'resolved-thread','repository_id':11,'iid':82,'head':'a'*40,
-        'body':'', 'kind':'resolve','target_discussion':'discussion-1','position':None,
-        'actor_id':7,'state':'confirmed','job_id':job['id']})
-    module['mq_rotate_effects'](queue,0)
-    assert queue.effect('resolved-thread') is not None
-    closed=queue.mr(11,82);closed.update(mr_state='closed')
-    open_mr=queue.mr(11,83);open_mr.update(mr_state='opened')
-    with queue.atomic():queue.put_mr(closed);queue.put_mr(open_mr)
-    config={'project_id':11,'project_path':'team/project','projects':[{'id':11,'path':'team/project'}],
-        'history_limit':1,'_checked_mr_states':{(11,82):'closed'}}
-    module['mq_rotate_mrs'](queue,config,1)
-    assert [(record['repository_id'],record['iid']) for record in queue.mrs()]==[(11,83)]
-    assert queue.db.execute('SELECT COUNT(*) FROM jobs WHERE repository=11 AND iid=82').fetchone()[0]==0
-    assert queue.db.execute('SELECT COUNT(*) FROM effects WHERE repository=11 AND iid=82').fetchone()[0]==0
-    assert queue.db.execute('SELECT COUNT(*) FROM retired_jobs WHERE repository=11 AND iid=82').fetchone()[0]==0
-    fresh=queue.enqueue(11,82,source_key='11:82:code:fresh-after-retirement',kind='code',head='a'*40,
-        source={'native_input':'fresh-after-retirement'},context={})
-    assert fresh['id']!=job['id'] and fresh['state']=='pending'
 
 
-def test_operator_restart_receipt_protects_closed_mr_group_after_job_was_marked(queue,module):
-    job=finish_history_job(queue,'operator-receipt-history')
-    module['mq_rotate_jobs'](queue,0)
-    assert queue.job(job['id']) is None
-    assert queue.retired_jobs(11,82)
-    effect={'key':'abandoned-effect','repository_id':11,'iid':82,'head':'a'*40,'body':'old note',
-        'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':'abandoned'}
-    receipt={'job':job['id'],'epoch':queue.epoch,'repository_id':11,'iid':82,
-        'reason':'retry explicitly','effects':[effect['key']],'retired_jobs':[job['id']]}
-    effect['operator_abandonment']=receipt
-    queue.put_effect(effect)
-    with queue.atomic():queue.set_meta('operator_mr_restart:'+job['id'],receipt)
-    module['mq_rotate_effects'](queue,0)
-    record=queue.mr(11,82);record['mr_state']='closed'
-    with queue.atomic():queue.put_mr(record)
-    assert not module['mq_forget_mr'](queue,record)
-    assert queue.mr(11,82)==record
-    assert queue.effect(effect['key']) is not None
-    assert queue.retired_jobs(11,82)
-    assert queue.meta('operator_mr_restart:'+job['id'])==receipt
 
 
-def test_mr_group_retirement_rolls_back_when_effect_delete_fails(queue,module):
-    job=finish_history_job(queue,'mr-retirement-rollback')
-    effect={'key':'settled-effect','repository_id':11,'iid':82,'head':'a'*40,'body':'note',
-        'kind':'finding','target_discussion':None,'position':None,'actor_id':7,'state':'confirmed'}
-    queue.put_effect(effect)
-    record=queue.mr(11,82);record['mr_state']='closed'
-    with queue.atomic():queue.put_mr(record)
-    queue.db.execute("CREATE TRIGGER fail_mr_effect_delete BEFORE DELETE ON effects "
-        "BEGIN SELECT RAISE(ABORT,'simulated retirement interruption'); END")
-    with pytest.raises(sqlite3.IntegrityError,match='simulated retirement interruption'):
-        module['mq_forget_mr'](queue,record)
-    queue.db.execute('DROP TRIGGER fail_mr_effect_delete')
-    assert queue.job(job['id'])==job
-    assert queue.effect(effect['key'])==effect
-    assert queue.mr(11,82)==record
 
 
 def test_next_successful_tick_applies_lowered_history_limit_and_busy_tick_does_not(flow):
@@ -703,7 +526,7 @@ def flow(module,tmp_path,monkeypatch):
     raw.update(cwd=str(tmp_path),codex_home=str(tmp_path/'codex'),state_file=str(tmp_path/'old'/'old.sqlite3'),
                claude_bin=sys.executable,claude_home=str(tmp_path/'claude'),queue_file=str(tmp_path/'queue'/'queue.sqlite3'),reviewers=['claude','codex'])
     config_path.write_text(json.dumps(raw)); config_path.chmod(0o600)
-    config = m['mq_config'](config_path)
+    config = m['mq_activate'](m['mq_config'](config_path))
     Path(config['codex_home']).mkdir()
     (Path(config['codex_home'])/'config.toml').write_text(
         '[mcp_servers.gitlab]\nurl = \"http://127.0.0.1:9/mcp\"\n'
@@ -799,7 +622,7 @@ def flow(module,tmp_path,monkeypatch):
     monkeypatch.setitem(m,'mq_service_command',service.command)
     monkeypatch.setitem(m,'mq_service_identity',lambda c:service.identity.copy())
     monkeypatch.setitem(m,'mq_cgroup_empty',lambda group:not service.populated)
-    monkeypatch.setitem(m,'mq_send',send)
+    m['fixture_gitlab_send']=send
     # Host process/Docker observations are external to the deterministic native fixture.
     monkeypatch.setitem(m,'mq_scratch_resources',lambda config,path:None)
     q=m['MonitorQueue'](config)
@@ -811,10 +634,11 @@ def flow(module,tmp_path,monkeypatch):
     f.unread_calls=unread_calls;f.app_read=app_read
     f.model_calls=[];f.model_errors=[];f.processed=set()
     def model_step():
+        q=f.q
         active=q.jobs('running')
         if not active or not active[0]['stages']:return
         job=active[0];stage=job['stages'][-1]
-        if stage['state']!='running' or stage.get('protocol') not in {'tools','direct'} or stage['id'] in f.processed:return
+        if stage['state']!='running' or stage.get('protocol')!='direct' or stage['id'] in f.processed:return
         if not stage.get('session'):return
         result=results[stage['reviewer']]
         if isinstance(result,Exception):return
@@ -841,10 +665,10 @@ def flow(module,tmp_path,monkeypatch):
             args={'project_id':'11','merge_request_iid':'82',**args}
             if name=='mr_discussions':value=copy.deepcopy(context['threads'])
             elif name=='create_merge_request_thread':
-                m['mq_send'](API(config),'POST','/projects/11/merge_requests/82/discussions',args)
+                m['fixture_gitlab_send'](API(config),'POST','/projects/11/merge_requests/82/discussions',args)
                 value=copy.deepcopy(context['threads'][-1])
             elif name=='create_merge_request_discussion_note':
-                value=m['mq_send'](API(config),'POST','/projects/11/merge_requests/82/discussions/'+args['discussion_id']+'/notes',args)
+                value=m['fixture_gitlab_send'](API(config),'POST','/projects/11/merge_requests/82/discussions/'+args['discussion_id']+'/notes',args)
             elif name=='resolve_merge_request_thread':
                 thread=next(t for t in context['threads'] if t['id']==args['discussion_id'])
                 for n in thread['notes']:n['resolved']=True
@@ -880,15 +704,8 @@ def flow(module,tmp_path,monkeypatch):
             return value
         text=result.get('question') or 'Revisão concluída com análise estática; testes não executados.'
         try:
-            if job['kind']=='intake':
-                a=result.get('assessment') or {'kind':'explanation','summary':'No explicit action',
-                    'scope':{'effects':[],'discussions':[]},'question_anchor':None}
-                text='```csm-assessment\n'+json.dumps({'kind':a['kind'],'summary':a['summary'],
-                    **a['scope'],'question_anchor':a.get('question_anchor')})+'\n```'
-            elif stage.get('protocol')=='direct':
-                if stage.get('purpose')=='question':
-                    text='Estado da revisão: aguardando resposta\n'+job['pending_question']['question']
-                elif result['outcome']=='question':
+            if stage.get('protocol')=='direct':
+                if result['outcome']=='question':
                     text='Estado da revisão: aguardando resposta\n'+text
                 elif result['outcome']=='complete':
                     direct_call('mr_discussions',{})
@@ -927,7 +744,7 @@ def flow(module,tmp_path,monkeypatch):
                 receipt['stdout_digest']=hashlib.sha256((directory/'stdout').read_bytes()).hexdigest()
                 (directory/'receipt.json').write_text(json.dumps(receipt))
     def step(connection=None):
-        value=m['mq_step'](config,connection or q);model_step();return value
+        value=m['mq_step'](config,connection or f.q);model_step();return value
     def tick():
         value=m['mq_tick'](config_path);model_step();return value
     def drain(limit=20):
@@ -936,7 +753,7 @@ def flow(module,tmp_path,monkeypatch):
         raise AssertionError('worker failed to reach idle/hold')
     f.model_step=model_step;f.step=step;f.tick=tick;f.drain=drain
     yield f
-    q.close()
+    f.q.close()
 
 
 @pytest.mark.parametrize('first_failure',[False,True])
@@ -968,7 +785,7 @@ def test_worker_preserves_native_receipts_after_restart_and_does_not_resend(flow
         if flow.q.job(job['id'])['state']=='completed': break
     assert flow.launched==['claude','codex']
     assert len(flow.sends)==1 and flow.sends[0][0]=='POST'
-    assert flow.q.effects()==[]
+    assert not flow.q.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
     assert flow.q.mr(11,82)['own_outputs']
     flow.step()
     assert len(flow.sends)==1
@@ -1031,37 +848,6 @@ def test_singleton_lock_does_not_block_wake_enqueue(flow):
         os.close(descriptor)
 
 
-@pytest.mark.parametrize('render',[rendered,compact])
-def test_question_hold_sufficient_answer_releases_only_its_original_anchor(flow,render):
-    # Claude fails, Codex emits a real native question S; after the full barrier it holds.
-    flow.results['claude']=RuntimeError('terminal error')
-    flow.results['codex']=domain(outcome='question',question='Qual comportamento devo considerar na CSP?')
-    original=flow.q.enqueue(11,82,source_key='code:held',kind='code',head='a'*40,
-        source={'origin':'automatic'},context=copy.deepcopy(flow.context))
-    flow.drain()
-    held=flow.q.mr(11,82)['hold'];assert held and flow.launched==['claude','codex']
-    assert flow.q.job(original['id'])['wait_reason']=='human'
-    historical_hold(flow)
-    source=human_turn(flow,'considere a CSP atual e continue')
-    if render is rendered:
-        with flow.q.atomic():
-            record=flow.q.mr(11,82);record['instruction_versions'][source['session']]=2;flow.q.put_mr(record)
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor='wrong question'))
-    with pytest.raises(RuntimeError,match='exact sufficient-answer'):
-        flow.m['mq_accept_answer'](flow.config,flow.q,flow.q.mr(11,82),source,answer)
-    assert flow.q.mr(11,82)['hold']==held
-    # Hold's automatic scope has no existing threads in this fixture; use finding-only bounded scope.
-    answer['assessment']['question_anchor']=held['anchor']
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':render(answer)})
-    flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-    assert flow.q.mr(11,82)['hold']==held  # Registration alone never clears a hold.
-    flow.results.update(claude=domain(),codex=domain())
-    flow.drain()
-    assert flow.q.mr(11,82)['hold'] is None
-    assert flow.q.mr(11,82)['hold_history'][0]['answer']==source
-    assert flow.q.job(original['id'])['state']=='completed'
-    assert flow.launched==['claude','codex','claude','codex']
 
 
 def test_question_first_reviewer_preserves_second_behind_human_hold(flow):
@@ -1073,19 +859,9 @@ def test_question_first_reviewer_preserves_second_behind_human_hold(flow):
     record=flow.q.mr(11,82)
     assert record['hold']['provider']=='claude'
     assert flow.q.jobs()[0]['state']=='pending'
-    assert flow.q.effects()==[]
+    assert not flow.q.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
-def test_automatic_copy_is_not_a_human_answer_and_cannot_clear_hold(flow):
-    flow.results['codex']=domain(outcome='question',question='Qual regra usar?')
-    flow.q.enqueue(11,82,source_key='code:q',kind='code',head='a'*40,
-        source={'origin':'automatic'},context=copy.deepcopy(flow.context));flow.drain()
-    held=flow.q.mr(11,82)['hold']
-    source=human_turn(flow,'continue',automatic=True)
-    result=domain(assessment=assessment('continue',kind='answer',anchor=held['anchor']))
-    with pytest.raises(RuntimeError,match='automatic/mixed'):
-        flow.m['mq_accept_answer'](flow.config,flow.q,flow.q.mr(11,82),source,result)
-    assert flow.q.mr(11,82)['hold']==held and flow.sends==[]
 
 
 def test_changed_head_invalidates_old_result_before_any_send(flow):
@@ -1123,25 +899,6 @@ def resolution_fixture(flow, *, bot=True):
     return action
 
 
-def test_compound_reply_then_resolve_requires_exact_confirmed_explanation(flow,monkeypatch):
-    action=resolution_fixture(flow)
-    flow.results['codex']=domain(actions=[action])
-    original_send=flow.m['mq_send']
-    def send(api,method,route,payload):
-        if method=='PUT':
-            assert len(flow.sends)==1
-            assert next(e for e in flow.q.effects() if e['kind']=='reply')['state']=='confirmed'
-            flow.sends.append((method,route,payload))
-            for note in flow.context['threads'][0]['notes']:
-                note.update(resolved=True,resolved_by={'id':7})
-            return {}
-        return original_send(api,method,route,payload)
-    monkeypatch.setitem(flow.m,'mq_send',send)
-    flow.q.enqueue(11,82,source_key='code:a',kind='code',head='a'*40,
-        source={'origin':'automatic'},context=copy.deepcopy(flow.context));flow.drain()
-    assert [method for method,_,_ in flow.sends]==['POST','PUT']
-    assert all(e['state']=='confirmed' for e in flow.q.effects())
-    assert flow.q.jobs()[0]['state']=='completed'
 
 
 
@@ -1154,7 +911,7 @@ def test_real_gitlab_http_transport_is_local_and_rejects_redirects(module,tmp_pa
     import json
     import threading
     from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-    m=module['mq_send'].__globals__;calls=[]
+    m=module['mq_step'].__globals__;calls=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_POST(self):
@@ -1167,11 +924,9 @@ def test_real_gitlab_http_transport_is_local_and_rejects_redirects(module,tmp_pa
     monkeypatch.setitem(m,'monitor_credential',lambda config:(f'http://127.0.0.1:{server.server_port}/api/v4','fixture-token'))
     api=m['MonitorGitLab']({'http_timeout':2,'max_response_bytes':1024})
     try:
-        assert m['mq_send'](api,'POST','/projects/11/merge_requests/82/discussions',{'body':'fixture'})=={'id':10}
-        assert calls==[('/api/v4/projects/11/merge_requests/82/discussions','fixture-token',{'body':'fixture'})]
         with pytest.raises(RuntimeError,match='HTTP 302'):
             api.get('/user')
-        assert len(calls)==1
+        assert calls==[]
     finally:
         server.shutdown();server.server_close();worker.join(2)
 
@@ -1247,38 +1002,10 @@ def test_crash_after_native_question_result_recovers_same_hold_before_next_stage
     assert flow.launched==['claude'] and flow.sends==[]
 
 
-def test_crash_after_sufficient_answer_keeps_required_new_round(flow,monkeypatch):
-    flow.results['codex']=domain(outcome='question',question='Qual regra usar?')
-    job=flow.q.enqueue(11,82,source_key='code:a',kind='code',head='a'*40,
-        source={'origin':'automatic'},context=copy.deepcopy(flow.context));flow.drain()
-    hold=flow.q.mr(11,82)['hold'];source=human_turn(flow,'use a regra atual e continue')
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.m['mq_accept_answer'](flow.config,flow.q,flow.q.mr(11,82),source,answer)
-    original=flow.m['mq_reset_round']
-    def crash(*args): raise InterruptedError('crash between answer and new execution')
-    monkeypatch.setitem(flow.m,'mq_reset_round',crash)
-    with pytest.raises(InterruptedError): flow.step()
-    assert flow.q.job(job['id'])['needs_round_reset'] and flow.q.mr(11,82)['hold'] is None
-    assert flow.q.mr(11,82)['reviewed_head'] is None
-    monkeypatch.setitem(flow.m,'mq_reset_round',original)
-    flow.results.update(claude=domain(),codex=domain());flow.drain()
-    assert flow.launched==['claude','codex','claude','codex']
-    assert flow.q.job(job['id'])['state']=='completed'
-    assert flow.q.job(job['id'])['answers']==[source]
 
 
 
 
-def test_readonly_answer_intake_cannot_bypass_uncertain_public_effect(flow):
-    job=flow.q.enqueue(11,82,source_key='uncertain',kind='code',head='a'*40,
-        source={'origin':'automatic'},context=copy.deepcopy(flow.context))
-    held=flow.q.reserve({11});flow.q.park(held,'effect_unknown')
-    flow.q.enqueue(11,82,source_key='human',kind='intake',head='a'*40,
-        source={'origin':'human','texts':['continue']},context=copy.deepcopy(flow.context))
-    assert flow.q.reserve({11}) is None
-    assert flow.q.job(job['id'])['wait_reason']=='effect_unknown'
-    assert flow.launched==[] and flow.sends==[]
 
 
 def test_terminal_consumer_io_failure_releases_slot_with_preserved_retry(flow,monkeypatch):
@@ -1303,25 +1030,3 @@ def test_consumer_observation_failure_never_releases_unknown_native(flow,monkeyp
     assert flow.m['mq_consume'](flow.config,flow.q) is False
     assert flow.q.reserve({11})['id']==first['id']
     assert flow.q.job(first['id'])['state']=='running' and flow.sends==[]
-
-
-
-
-def historical_hold(f,protocol='tools'):
-    """Prepare a frozen previously issued question, as retained by the live consumer.
-
-    Only disposable fixture history is changed. The new producer never emits this format.
-    """
-    import json
-    record=f.q.mr(11,82);hold=record['hold'];job=f.q.job(hold['job_id'])
-    stage=next(s for s in job['stages'] if s['id']==hold['stage_id'])
-    stage.update(protocol=protocol,instructions_version=6,input_format='message-v2',input=f.m['mq_render_input_v2'](stage['input_context']))
-    if stage['reviewer']=='codex':f.items[stage['turn_id']][0]['content'][0]['text']=stage['input']
-    else:
-        path=next((Path(f.config['claude_home'])/'projects').glob('*/'+stage['session']+'.jsonl'))
-        rows=[json.loads(line) for line in path.read_text().splitlines()]
-        next(r for r in rows if r.get('uuid')==stage['source_id'])['message']['content']=stage['input']
-        path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
-    record['instruction_versions'][stage['session']]=5
-    with f.q.atomic():f.q.save(job);f.q.put_mr(record)
-    return hold

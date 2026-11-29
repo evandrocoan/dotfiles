@@ -93,90 +93,76 @@ kill an unresponsive lock holder.
 ### GitLab monitor work ownership
 
 Preserve the [simple queue contract](architecture/gitlab-monitor-simple-queue.md). One durable
-FIFO and one consumer own all repositories, keyed by authenticated GitLab repository ID plus MR
-IID. Coalesce unstarted automatic work per MR at its oldest FIFO position, preserving original
-event lineage and freezing membership at reservation. Previously admitted human work and issued work
-remain separate. Every configured reviewer runs in order after success or any terminal failure; no quota
-classifier or fallback mode. Agents investigate the MR link and publish directly through the existing ordinary GitLab MCP.
-Both reviewers read complete current threads, including their peer's findings, explain verified
-fixes/invalid concerns before resolving and preserve remaining concerns. Different defects on the
-same line remain separate. No private review MCP, per-send monitor journal or final JSON review
-report is used for new stages. Normal tool permissions bound operations; current head/open-state,
-human scope and whole-discussion checks at publication belong to the reviewer and are not equivalent
-to the retired runtime gates. Already admitted historical intake remains read-only.
+FIFO and one consumer own all configured repositories, keyed by authenticated GitLab repository
+ID and MR IID. Coalesce unstarted automatic work per MR at its oldest FIFO position, preserving
+original event lineage and freezing membership at reservation. Every configured reviewer runs
+in order after success or any terminal failure; retry only failed reviewers. There is no quota
+classifier, fallback reviewer or extra classification call.
 
-New chats handle human followups directly, without assessment JSON, classification calls or human
-FIFO admission. Manual work is outside automatic serialization. Observe only already held automatic
-questions, preserving exact original native input/final and context. The native model owns answer
-sufficiency; native identities prove source/order. Append continuations under the original stage
-and use its effective result everywhere without replacing the original final or fabricating stages.
-Generic/interrupted replies retain holds; resumed failures follow reviewer continuation/retry;
-newer-head completion gives no old-head credit. Preserve historical question readers and uncertain
-effect fences outside explicit operator abandonment, without repair classifiers. Never scan
-completed chats for new human jobs.
+Updates use one current runtime and task contract. Explicit activation creates a fresh identity
+and queue, new chats, current instructions and the configured model; no old readers, migration,
+old-task resumption or historical recovery adapters. Exclude the previous generation's owned
+execution before replacing its runtime, including Claude's exit recorder. Keep unrelated
+processes and manual chats untouched. Historical files remain evidence outside active intake;
+old automatic tasks, questions and uncertain publications are abandoned. Duplicate comments from
+this transition are accepted. A model/configuration rollback creates another fresh generation,
+never reselects an archived queue. Keep the consumer/work locks and health location stable.
+Status and launcher diagnostics remain observational across a generation mismatch.
 
-Keep exact native input/result identity, sufficient-answer holds and actual code checkpoints.
-Readable final statuses are admitted only from the exact native terminal final. Snapshot current
-question scope before establishing a new automatic hold; snapshot failure blocks that MR until
-recovery, without retaining capacity after proven termination. Human scope never expands.
-Admit automatic work from changes to the head or discussions read directly from GitLab,
-including reviewer comments and same-account human edits. Retain authenticated tool results as
-passive publication provenance, independent of automatic admission and pending work retirement.
-New input formats must not alter historical validators. Proven-unissued old preparations may be
-archived outside executed attempts; preserve successful reviewers and selective retries. Unknown
-execution cannot release capacity or be relaunched. Normal recovery of historical uncertain sends
-remains read-back-only. New instructions use fresh chats without rewriting old chats or native
-history. Original consumer chats remain valid human and hold sources. Only actual completed code
-review advances a code checkpoint. Explicit restart preserves retired questions and late answers as
-read-only.
+Agents investigate and publish directly through ordinary GitLab MCP. Both read complete current
+threads, including closed concerns and their peer's findings. Another reproduction with the same
+defect, impact and correction stays in the native summary. Preserve useful new impact or safe-fix
+guidance in open threads and genuinely different defects, even on the same line. Closed concerns,
+including those closed without explanation, remain resolved or will not fix: no reopening,
+demand for justification or recreated complaint. Closure alone proves no code fix. Before
+resolving an open thread, explain its verified fix or invalid concern and preserve remaining
+concerns. Publication judgment belongs to the model; there is no private review MCP, monitor
+send journal or final JSON review report.
 
-Individual code coverage belongs to each reviewer in the MR record and advances only through
-validated code settlement, never from the shared checkpoint or historical stages. Freeze the
-reviewer's baseline and basis in its versioned input. Native reviewers verify ancestry and use a
-complete review when coverage or basis cannot be established; explicit complete restarts retain
-that scope through failed-reviewer retries. Preserve original inputs and full discussion duties.
+Freeze the real round kind, selected contributing source and all contributing admissions,
+including available discussion additions, edits, removals and resolution changes. Preserve an
+available discussion delta when the head also changes. An unavailable baseline is explicitly
+unknown; deltas never replace complete current-thread reading.
 
-Rotate monitor history on successful ticks using `history_limit` independently for
-`jobs`, `effects`, `mrs`, `metadata`, and compact `retired_jobs` identity markers. Count rows, not
-bytes. Never delete active work, retry/output obligations, holds, unread notices, unsettled effects,
-or source/session identities still needed by recognized chats; protected groups may exceed the
-limit. Retired-chat expiry stops monitor intake and answer recognition for that chat but does not
-revoke ordinary manual GitLab MCP use. Keep effect identities while matching comments, operator
-restart receipts, or an MR inventory baseline may still need them. Retire a closed/merged MR and
-its settled effects atomically after a validated state read, or a removed project group after its
-configuration removal is confirmed, and only when no work, receipt, or question dependency remains.
+Human followups are ordinary native conversations outside automatic serialization. Observe only
+held automatic questions in the current generation, preserving exact original native input/final
+and context. The native model owns answer sufficiency; identities prove source and order. Append
+continuations under the original stage and use the effective result for settlement, retries,
+prior summaries and coverage. Generic/interrupted replies retain holds. Only actual completed
+code review advances a code checkpoint; newer-head completion gives no old-head credit. Snapshot
+question scope before establishing a hold; a failed read blocks that MR without keeping capacity
+after proven termination. Never scan completed chats for new human jobs.
 
-An explicit local operator MR restart may retire captured pending automatic work, questions and
-unresolved historical public-effect delivery after proven native termination and a fresh open-MR/head
-read. Preserve original evidence and uncertainty as abandoned, never as an acknowledgment, human
-answer or review. Its durable receipt authorizes one full review of the authenticated head, at the
-FIFO tail with new chats; repetition cannot consume later arrivals. Normal recovery remains
-read-back-only. Strict held-round restart cannot abandon effects; explicitly retired effects no
-longer block subsequent work. Independent human work and unknown execution are not discarded.
+Each reviewer's individual code baseline advances only through validated code settlement at the
+admitted current open head and matching diff basis. Freeze scope in the current immutable input;
+missing coverage/basis or unproven ancestry requires a complete review. Explicit full restarts
+remain complete through selective retries. Preserve original inputs and complete-thread duties.
 
-Each round snapshots the current named Codex project's ordered folders and necessary shared Git
-metadata once for both reviewers and recovery. The model chooses repositories, branches and tests;
-the monitor must not maintain checkout mappings or a command catalog. Admitted reviews can execute
-and edit there without command approvals; intake remains read-only. Use thread/launch-local
-permissions: mutable Codex reviews use native full access and Claude review shells are unsandboxed.
-These trusted processes can access monitor/native state; validators are application checks, not
-an OS boundary against them. Intake explicitly reselects read-only permissions. Manual Codex turns
-may inherit the last review permissions. Retain original consumer chat contexts when fresh chats
-are needed after folder/instruction changes. Do not update loaded historical instructions.
+Rotate eligible current-generation history using `history_limit`, retaining active work, retry
+obligations, holds, unread notices, publication provenance and native identities still needed by
+recognized current chats. A validated closed/merged MR or confirmed project removal may retire
+its eligible group atomically. Manual GitLab use is independent of monitor recognition. Explicit
+operator review restarts preserve original evidence and actual checkpoints, use fresh chats and
+cannot claim a human answer, successful review or confirmed publication.
 
-Operational health, when enabled, is observational output of the bounded consumer. Its independent
-desktop checker reads health and user-manager evidence and owns only notification state. It must
-never write queue/native state, drive reviews, clear uncertain effects, answer holds, or restart
-execution. Recovery notices require new matching evidence; unrelated success is not recovery.
+Each round snapshots the named Codex project's ordered folders and necessary shared Git metadata
+once for both reviewers and recovery. The model chooses repositories, branches and tests; the
+monitor maintains no checkout mapping or command catalog. Admitted reviews may execute and edit
+there without command approvals. Codex reviews use native full access; Claude review shells are
+unsandboxed. Monitor observation is read-only and launches no assessment task. These are trusted processes, and
+validators are application checks rather than an OS boundary. Manual Codex turns may inherit the
+latest permissions. Preserve original contexts within the current generation when folders change.
 
-The consumer owns registered review scratch directories and their cleanup. Models receive only
-the temporary path. Codex cleanup uses the authenticated terminal turn and frozen original input
-without inspecting live terminals. Claude retains its original execution and transcript evidence.
-Check the registered identity and Docker and local mounts. Existing noninteractive sudo applies
-only to deleting the revalidated directory after an ordinary removal permission error. Questions
-and incomplete execution evidence retain scratch through restart and history rotation, and cleanup
-failure never fails or repeats a review. Unregistered directories stay outside the lifecycle.
-See the simple queue record for its scope.
+Operational health is observational output of the bounded consumer. The independent desktop
+checker owns only notifications; it never drives reviews, changes queue/native state, answers
+holds or restarts execution. Recovery notices require new matching evidence.
+
+The consumer owns registered review scratch directories and cleanup. Models receive only the
+path. Codex cleanup requires authenticated terminal-turn evidence and the frozen current input;
+Claude requires its original process/transcript evidence. Revalidate registered identities and
+Docker/local mounts. Existing noninteractive sudo applies only to that exact directory after an
+ordinary removal permission error. Questions and incomplete evidence retain scratch. Cleanup
+failure never fails or repeats a review; unregistered directories remain outside this lifecycle.
 
 ### Systemd user services
 

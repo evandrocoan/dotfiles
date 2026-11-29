@@ -499,7 +499,8 @@ def isolated_migration(tmp_path, monkeypatch):
     fixture_root = tmp_path / 'source'
     for relative in ('scripts/codex_permission_migration.py', 'scripts/codex_monitor_cold.py',
                      'scripts/pyproject.toml', 'scripts/poetry.lock',
-                     '.local/bin/codex-session-stats', '.local/bin/codex-monitor'):
+                     '.local/bin/codex-session-stats', '.local/bin/codex-monitor',
+                     '.claude/skills/gitlab-mr-review/SKILL.md'):
         original, copied = source_root / relative, fixture_root / relative
         copied.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(original, copied)
@@ -746,7 +747,7 @@ def test_changed_monitor_queue_refuses_before_reader_or_backup(operator, already
     raw = json.loads(monitor_path.read_text())
     raw['queue_file'] = str(target.parent.parent / 'another-queue.sqlite3')
     monitor_path.write_text(json.dumps(raw))
-    changed = migration._monitor_support()['mq_config'](monitor_path)
+    changed = migration._monitor_support()['mq_activate'](migration._monitor_support()['mq_config'](monitor_path),replace=True)
     queue = migration._monitor_support()['MonitorQueue'](changed)
     queue.db.execute('INSERT INTO jobs(id,source_key,repository,iid,state,value) VALUES(?,?,?,?,?,?)',
         ('detached', 'fixture-detached', 1, 1, 'running', json.dumps({'id': 'detached'})))
@@ -789,7 +790,7 @@ def test_linked_monitor_analysis_source_is_revalidated(operator):
     path.write_text(json.dumps(raw))
     config = support['mq_config'](path)
     sources = migration.monitor_sources(config)
-    assert [item['path'] for item in sources] == [str(path), str(analysis)]
+    assert [item['path'] for item in sources] == [str(path), str(analysis), config['generation_path']]
     analysis.write_text(analysis.read_text() + '\n# external edit\n')
     with pytest.raises(RuntimeError, match='source presence or identity changed'):
         migration.revalidate(sources)
@@ -855,3 +856,29 @@ def test_guarded_recovery_refuses_later_edits(operator, changed):
     with pytest.raises(RuntimeError, match='recovery refused'):
         migration.apply_artifact(artifact, manifest_sha256=seal, recover=True)
     assert (target.read_bytes(), target.stat().st_mtime_ns) == before
+
+
+def test_generation_activation_invalidates_prepared_permission_migration(operator):
+    migration,target,artifact,seal=operator
+    support=migration._monitor_support()
+    path=target.parent.parent/'monitor.json'
+    previous=target.read_bytes()
+    readers=set(artifact.glob('reader-*'))
+    support['mq_activate'](support['mq_config'](path),replace=True)
+    with pytest.raises(RuntimeError,match='source presence or identity changed'):
+        migration.apply_artifact(artifact,manifest_sha256=seal)
+    assert target.read_bytes()==previous
+    assert set(artifact.glob('reader-*'))==readers
+
+
+def test_permission_preparation_refuses_mismatched_generation_without_opening_queue(operator,monkeypatch):
+    migration,target,_,_=operator
+    support=migration._monitor_support()
+    path=target.parent.parent/'monitor.json'
+    support['mq_activate'](support['mq_config'](path),replace=True)
+    raw=json.loads(path.read_text());raw['model']='new-model';path.write_text(json.dumps(raw))
+    config=support['mq_config'](path)
+    assert config['generation_status']=='needs_activation'
+    monkeypatch.setitem(support,'MonitorQueue',lambda *a,**kw:pytest.fail('opened prior queue'))
+    with pytest.raises(RuntimeError,match='activation'):
+        migration.monitor_sources(config)

@@ -73,7 +73,9 @@ def test_claude_default_and_toml_override_reach_native_cli(project,model,expecte
     analysis=f.config_path.parent/'analysis.toml'
     if model is not None:
         with analysis.open('a') as stream:stream.write('claude_model='+json.dumps(model)+'\n')
-    loaded=f.m['mq_config'](f.config_path)
+    loaded=f.m['mq_activate'](f.m['mq_config'](f.config_path),replace=True)
+    f.q.close()
+    f.q=f.m['MonitorQueue'](loaded)
     f.config.clear();f.config.update(loaded)
     enqueue(f);f.drain()
     args=f.claude_wire[0][1]
@@ -89,7 +91,9 @@ def test_codex_toml_settings_reach_native_dispatch(project,model,effort):
     analysis=f.config_path.parent/'analysis.toml'
     analysis.write_text('codex_model='+json.dumps(model)+'\ncodex_effort='+json.dumps(effort)+
                         '\ncodex_project_name="workspace 7"\n')
-    loaded=f.m['mq_config'](f.config_path)
+    loaded=f.m['mq_activate'](f.m['mq_config'](f.config_path),replace=True)
+    f.q.close()
+    f.q=f.m['MonitorQueue'](loaded)
     f.config.clear();f.config.update(loaded)
     enqueue(f);f.drain()
     starts=[p for method,p in f.wire if method=='thread/start']

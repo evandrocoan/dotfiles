@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from test_codex_gitlab_queue import historical_hold, assessment, domain, flow, module, rendered, compact
+from test_codex_gitlab_queue import assessment, domain, flow, module, rendered, compact
 from test_codex_gitlab_queue import review_evidence
 from test_codex_gitlab_workspace import project
 from test_codex_gitlab_periodic import quiet_scan
@@ -34,10 +34,9 @@ def captured_claude(m, tmp_path, monkeypatch, *, records=None, state='running',
 
 def test_recorded_tool_chain_and_split_final_are_collected_without_stopping_remote_control(module,tmp_path,monkeypatch):
     m=module['mq_step'].__globals__;config,stage,rows,path=captured_claude(m,tmp_path,monkeypatch)
-    actual=m['mq_claude_observe'](config,stage)
-    assert actual['terminal'] is True and actual['text']=='Captured final review text.'
+    actual=m['mq_claude_final'](rows,rows[0])
+    assert actual['sealed'] is True and actual['text']=='Captured final review text.'
     assert actual['anchor']=='37ff9ce3-a30c-4a6d-9c8d-172b00d0b78f'
-    assert actual['source_id']=='cce5519b-9edd-4c9a-bcfe-263acbdd9c50'
     assert 'remote_url' not in actual
     assert path.read_text()==''.join(json.dumps(row)+'\n' for row in rows)
 
@@ -66,48 +65,15 @@ def test_partial_or_unauthenticated_claude_final_cannot_complete(module,tmp_path
         block=copy.deepcopy(next(r for r in rows if r.get('uuid')=='37ff9ce3-a30c-4a6d-9c8d-172b00d0b78f'))
         block.update(uuid=str(uuid.uuid4()),parentUuid=next(r['uuid'] for r in rows if r.get('subtype')=='turn_duration'))
         rows.append(block)
-    config,stage,_,_=captured_claude(m,tmp_path,monkeypatch,records=rows)
+    config,stage,rows,_=captured_claude(m,tmp_path,monkeypatch,records=rows)
     if change in {'distinct_final','block_after_seal'}:
         expected='ambiguous Claude terminal result' if change=='distinct_final' else 'blocks after completion'
-        with pytest.raises(RuntimeError,match=expected):m['mq_claude_observe'](config,stage)
-    else:assert m['mq_claude_observe'](config,stage)['terminal'] is False
+        with pytest.raises(RuntimeError,match=expected):m['mq_claude_final'](rows,rows[0])
+    else:assert m['mq_claude_final'](rows,rows[0])['sealed'] is False
 
 
-def test_human_intake_uses_same_recorded_tool_ancestry(flow,tmp_path,monkeypatch):
-    config,stage,rows,path=captured_claude(flow.m,tmp_path,monkeypatch)
-    record=flow.q.mr(11,82);record['chats']['claude']=stage['session']
-    candidates=list(flow.m['mq_session_candidates'](config,flow.q,record,'claude',stage['session']))
-    assert len(candidates)==1
-    _,source,text=candidates[0]
-    assert source['source_id']=='cce5519b-9edd-4c9a-bcfe-263acbdd9c50'
-    assert source['mixed'] is False and text=='Captured final review text.'
 
 
-def test_sufficient_human_answer_with_tool_results_releases_only_original_hold(flow):
-    flow.results['claude']=domain(outcome='question',question='Qual regra usar?')
-    job=enqueue(flow);flow.drain();hold=copy.deepcopy(flow.q.mr(11,82)['hold'])
-    historical_hold(flow)
-    artifact=json.loads((FIXTURES/'gitlab-claude-tool-transcript.json').read_text())
-    rows=artifact['records'];text='use a regra atual e continue'
-    answer=domain(assessment=assessment(text,kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    for row in rows:
-        row.update(sessionId=hold['session'],cwd=flow.config['cwd'])
-        if row['uuid']==artifact['registered_source_uuid']:
-            row['message']['content']=text;row['parentUuid']=hold['native_anchor']
-        if row.get('uuid')=='37ff9ce3-a30c-4a6d-9c8d-172b00d0b78f':
-            row['message']['content']=[{'type':'text','text':compact(answer)}]
-    path=next((Path(flow.config['claude_home'])/'projects').glob('*/'+hold['session']+'.jsonl'))
-    with path.open('a') as stream:
-        for row in rows:stream.write(json.dumps(row)+'\n')
-    flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-    record=flow.q.mr(11,82)
-    assert record['hold']==hold
-    assert record['pending_answers'][0]['source']['source_id']==artifact['registered_source_uuid']
-    assert flow.q.job(job['id'])['wait_reason']=='answer_ready' and flow.sends==[]
-    flow.results['claude']=domain();flow.drain()
-    assert flow.q.mr(11,82)['hold'] is None
-    assert flow.q.mr(11,82)['hold_history'][0]['answer']['source_id']==artifact['registered_source_uuid']
 
 
 def cold_context(m,tmp_path):
@@ -262,19 +228,3 @@ def test_changed_head_after_operation_error_does_not_publish_cached_result(flow,
     assert flow.q.job(job['id'])['outcome']=='context changed; completed publications preserved'
     assert review_evidence(flow.q.job(job['id'])['stages'])==review_evidence(before['stages'])
     assert flow.q.mr(11,82)['reviewed_head'] is None and flow.sends==[]
-
-
-
-
-
-
-
-
-def test_earlier_sibling_marker_cannot_admit_human_answer(flow,tmp_path,monkeypatch):
-    artifact=json.loads((FIXTURES/'gitlab-claude-tool-transcript.json').read_text())
-    rows=artifact['records'];seal=next(r for r in rows if r.get('subtype')=='turn_duration')
-    seal['parentUuid']=artifact['registered_source_uuid']
-    config,stage,_,_=captured_claude(flow.m,tmp_path,monkeypatch,records=rows)
-    record=flow.q.mr(11,82);record['chats']['claude']=stage['session']
-    assert list(flow.m['mq_session_candidates'](config,flow.q,record,'claude',stage['session']))==[]
-    assert flow.q.mr(11,82)['hold'] is None and flow.q.jobs()==[]

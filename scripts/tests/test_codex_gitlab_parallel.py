@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from test_codex_gitlab_queue import historical_hold, assessment, domain, flow, module, rendered, compact
+from test_codex_gitlab_queue import assessment, domain, flow, module, rendered, compact
 from test_codex_gitlab_queue import review_evidence
 from test_codex_gitlab_recovery import FIXTURES, captured_claude, enqueue, finding
 
@@ -50,12 +50,11 @@ def parallel_rows(order=('a','b'),tip='b'):
     return rows,{r['uuid']:r for r in rows}
 
 
-@pytest.mark.parametrize('state',['running','done'])
-def test_recorded_mr7_parallel_final_is_collected(module,tmp_path,monkeypatch,state):
+def test_recorded_mr7_parallel_final_is_collected(module,tmp_path,monkeypatch):
     m=module['mq_step'].__globals__
-    config,stage,rows,path=captured_claude(m,tmp_path,monkeypatch,state=state,artifact_name=ARTIFACT)
-    before=path.read_bytes();actual=m['mq_claude_observe'](config,stage)
-    assert actual=={'terminal':True,'source_id':SOURCE,'anchor':FINAL,
+    config,stage,rows,path=captured_claude(m,tmp_path,monkeypatch,artifact_name=ARTIFACT)
+    before=path.read_bytes();actual=m['mq_claude_final'](rows,next(r for r in rows if r.get('uuid')==SOURCE))
+    assert actual=={'sealed':True,'anchor':FINAL,
         'text':'Captured parallel review result.'}
     assert len(rows)==294 and path.read_bytes()==before
 
@@ -142,63 +141,10 @@ def test_parallel_return_cannot_reuse_another_native_record_identity(module):
         module['mq_claude_final'](rows,rows[0])
 
 
-def test_exact_terminal_inventory_can_complete_automatic_review_without_seal(module,tmp_path,monkeypatch):
-    rows=[r for r in artifact()['records'] if r.get('subtype')!='turn_duration']
-    m=module['mq_step'].__globals__
-    config,stage,_,_=captured_claude(m,tmp_path,monkeypatch,records=rows,state='done',artifact_name=ARTIFACT)
-    actual=m['mq_claude_observe'](config,stage)
-    assert actual['terminal'] is True and actual['anchor']==FINAL
-    assert actual['text']=='Captured parallel review result.'
 
 
-@pytest.mark.parametrize('seal',['absent','sibling','early'])
-def test_parallel_human_intake_requires_exact_descendant_seal(flow,tmp_path,monkeypatch,seal):
-    rows=artifact()['records'];marker=next(r for r in rows if r.get('subtype')=='turn_duration')
-    rows.remove(marker)
-    if seal!='absent':
-        marker['parentUuid']=SOURCE
-        rows.insert(6 if seal=='early' else len(rows),marker)
-    config,stage,_,_=captured_claude(flow.m,tmp_path,monkeypatch,records=rows,state='done',artifact_name=ARTIFACT)
-    record=flow.q.mr(11,82);record['chats']['claude']=stage['session']
-    assert list(flow.m['mq_session_candidates'](config,flow.q,record,'claude',stage['session']))==[]
-    assert flow.q.jobs()==[] and flow.q.mr(11,82)['hold'] is None and flow.sends==[]
 
 
-def test_recorded_mr7_result_survives_restart_and_next_reviewer_receives_proposals(flow,monkeypatch):
-    f=flow;f.results['claude']=domain(actions=[finding('parallel-concern')])
-    captured=artifact()
-    job=enqueue(f);assert f.m['mq_step'](f.config,f.q)
-    # Previously issued background stages retain their actual transport and ancestry.
-    saved=f.q.job(job['id']);stage=saved['stages'][0]
-    rows=copy.deepcopy(captured['records'])
-    for row in rows:
-        if 'sessionId' in row:row['sessionId']=stage['session']
-        row['cwd']=f.config['cwd']
-        if row.get('uuid')==SOURCE:row['message']['content']=stage['input']
-        if row.get('uuid')==FINAL:row['message']['content']=[{'type':'text','text':rendered(f.results['claude'])}]
-    path=Path(f.config['claude_home'])/'projects'/'fixture'/(stage['session']+'.jsonl')
-    path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
-    with f.q.atomic():
-        stage.pop('transport');stage['background_id']=stage['session'][:8]
-        stage.pop('protocol');saved.pop('protocol')
-        f.q.save(saved)
-    assert f.step()
-    saved=copy.deepcopy(f.q.job(job['id']));first=saved['stages'][0]
-    assert first['state']=='succeeded' and first['result']==f.results['claude']
-    assert first['anchor']==FINAL and first['source_id']==SOURCE
-    assert f.launched==['claude'] and f.sends==[]
-    reopened=f.m['MonitorQueue'](f.config)
-    try:
-        assert f.step(reopened)
-        current=reopened.job(job['id'])
-        assert review_evidence(current['stages'][:1])==review_evidence([first])
-        assert current['stages'][0]['scratch']['state']=='removed'
-        assert current['stages'][1]['reviewer']=='codex'
-        assert current['stages'][1]['state']=='running' and f.launched==['claude','codex']
-        immutable=f.m['mq_input_context'](reopened,current['stages'][1])
-        assert immutable['prior_reviewers'][0]['summary']==rendered(f.results['claude'])
-        assert reopened.mr(11,82)['reviewed_head'] is None and f.sends==[]
-    finally:reopened.close()
 
 
 def append_answer(f,hold,*,mixed=False):
@@ -223,24 +169,8 @@ def question(f):
     return job,copy.deepcopy(f.q.mr(11,82)['hold'])
 
 
-def test_recorded_parallel_human_answer_preserves_then_releases_original_hold(flow):
-    f=flow;job,hold=question(f);historical_hold(f);append_answer(f,hold)
-    f.m['mq_intake'](f.config,f.q,f.q.mr(11,82))
-    record=f.q.mr(11,82)
-    assert record['hold']==hold and record['pending_answers'][0]['source']['source_id']==SOURCE
-    assert f.q.job(job['id'])['wait_reason']=='answer_ready' and f.sends==[]
-    f.results['claude']=domain();f.drain()
-    assert f.q.mr(11,82)['hold'] is None
-    assert f.q.mr(11,82)['hold_history'][0]['answer']['source_id']==SOURCE
-    assert f.sends==[]
 
 
-def test_mixed_parallel_human_result_cannot_release_original_hold(flow):
-    f=flow;job,hold=question(f);historical_hold(f);append_answer(f,hold,mixed=True)
-    f.m['mq_intake'](f.config,f.q,f.q.mr(11,82))
-    record=f.q.mr(11,82)
-    assert record['hold']==hold and record.get('pending_answers',[])==[]
-    assert f.q.job(job['id'])['wait_reason']=='human' and f.sends==[]
 
 
 @pytest.mark.parametrize('change,expected',[

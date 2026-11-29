@@ -27,7 +27,7 @@ def configured(tmp_path):
 
 def test_list_normalizes_without_any_migration_or_old_state_read(configured):
     m,path,write=configured
-    config=m['mq_config'](path)
+    config=m['mq_activate'](m['mq_config'](path))
     assert m['mq_repositories'](config)==[{'id':11,'path':'team/one'},{'id':22,'path':'team/two'}]
     q=m['MonitorQueue'](config)
     try:
@@ -50,7 +50,7 @@ def test_invalid_project_list_is_rejected_before_state_creation(configured,entri
 
 
 def test_removal_rejects_cached_producer_without_losing_issued_work(configured):
-    m,path,write=configured;config=m['mq_config'](path);q=m['MonitorQueue'](config)
+    m,path,write=configured;config=m['mq_activate'](m['mq_config'](path));q=m['MonitorQueue'](config)
     try:
         issued=q.enqueue(22,82,source_key='old',kind='code',head='a'*40,source={'origin':'automatic'},context={})
         write([{'id':11,'path':'team/one'}])

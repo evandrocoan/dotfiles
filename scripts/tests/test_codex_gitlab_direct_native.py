@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 
-from test_codex_gitlab_queue import module, flow
+from test_codex_gitlab_queue import module, flow, review_evidence
 from test_codex_gitlab_workspace_native import Native, Provider, native_workspace, toml_tables
 
 pytestmark = pytest.mark.skipif(os.environ.get('CODEX_MONITOR_NATIVE_PROBES') != '1',
@@ -251,14 +251,17 @@ def test_installed_clients_direct_http_tools(native_workspace, ordinary_gitlab, 
     server.final_text = FINAL
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
-    data=json.loads((Path(__file__).parent/'fixtures/gitlab-message-v1.json').read_text())['input_context']
-    data.update(stage=str(uuid.uuid4()),reviewer=reviewer,kind='code' if mode=='review' else 'intake',workspace=c['_workspace'])
-    if mode=='review':
-        data['code_review_scope']={'mode':'incremental','reason':'eligible','baseline':'b'*40,'head':'a'*40,
-            'basis':{'target_project_id':11,'target_branch':'main','base_sha':'c'*40,'start_sha':'d'*40}}
-    task=m['mq_render_input_v4'](data)
-    stage={'id':data['stage'],'reviewer':reviewer,'input':task,'input_context':data,
-        'input_format':'message-v4','input_digest':m['monitor_digest'](data)}
+    q=m['MonitorQueue']({'reviewers':[reviewer],**{k:c[k] for k in ('queue_file','codex_home','gitlab_url')}})
+    context={'actor_id':7,'mr':{'web_url':'https://gitlab.example.test/team/repo/-/merge_requests/82'},
+        'head':'a'*40,'threads':[]}
+    job=q.enqueue(11,82,source_key='native-observer',kind='code',head='a'*40,
+        source={'origin':'automatic','head':'a'*40},context=context,reviewers=[reviewer])
+    job=q.reserve({11})
+    with q.atomic():job['workspace']=c['_workspace'];q.save(job)
+    stage=q.stage_start(job,reviewer,'')
+    m['mq_allocate_scratch'](q,job,stage)
+    m['mq_update_stage'](q,job,stage['id'],model_selection={'model':c['model'],'effort':c['effort']})
+    task=m['mq_input'](q,job,stage,context)
     native = None
     ordinary = {'gitlab': {'url': fixture['url'], 'http_headers': {'Private-Token':'fixture-only',
         'X-Gitlab-Api-Url':c['gitlab_url']+'/api/v4'}}}
@@ -273,7 +276,8 @@ def test_installed_clients_direct_http_tools(native_workspace, ordinary_gitlab, 
             native = Native(os.environ.get('CODEX_MONITOR_NATIVE_CODEX') or shutil.which('codex'), c)
             selection = m['mq_native_selection'](c)
             created = native.rpc('thread/start', {'cwd': c['cwd'], 'approvalPolicy': 'never',
-                'runtimeWorkspaceRoots': c['_workspace']['roots'], **selection})
+                'runtimeWorkspaceRoots': c['_workspace']['roots'],
+                'developerInstructions':m['mq_instructions'](), **selection})
             session = created['thread']['id']
             native.turn(session, m['mq_codex_permissions'](c), task)
             history = native.rpc('thread/read', {'threadId': session, 'includeTurns': True})
@@ -311,6 +315,7 @@ def test_installed_clients_direct_http_tools(native_workspace, ordinary_gitlab, 
             records = m['mq_claude_records'](c, session)
             (home/'direct-history.json').write_text(json.dumps(records))
         assert json.dumps(task)[1:-1] in json.dumps(server.requests[0])
+        assert json.dumps(m['mq_instructions']().strip())[1:-1] in json.dumps(server.requests[0])
         calls=m['mq_native_gitlab_calls'](c,None,stage)
         successful=[call for call in calls if not call.get('error')]
         assert {call['tool'] for call in successful}&set(WRITES)==(set(WRITES) if mode=='review' else set())
@@ -318,17 +323,11 @@ def test_installed_clients_direct_http_tools(native_workspace, ordinary_gitlab, 
                    if call['tool']!='resolve_merge_request_thread')
         resolutions=[call for call in successful if call['tool']=='resolve_merge_request_thread']
         assert all(m['mq_tool_payload'](call['result']) is None for call in resolutions)
-        q=m['MonitorQueue']({'reviewers':[reviewer],**{k:c[k] for k in ('queue_file','codex_home','gitlab_url')}})
-        try:
-            job=q.enqueue(11,82,source_key='native-observer',kind='code',head='a'*40,
-                source={'origin':'automatic'},context={'actor_id':7},reviewers=[reviewer])
-            job=q.reserve({11})
-            with q.atomic():job['stages']=[stage|{'state':'running','protocol':'direct'}];q.save(job)
-            m['mq_observe_outputs'](c,q,job,job['stages'][0])
-            own=q.mr(11,82).get('own_outputs',{})
-            assert len(own)==(2 if mode=='review' else 0)
-            assert all(value is None for value in own.values()) # text-only resolution has no revision receipt
-        finally:q.close()
+        with q.atomic():job['stages']=[stage|{'state':'running','protocol':'direct'}];q.save(job)
+        m['mq_observe_outputs'](c,q,job,job['stages'][0])
+        own=q.mr(11,82).get('own_outputs',{})
+        assert len(own)==(2 if mode=='review' else 0)
+        assert all(value is None for value in own.values())
         forged={**stage,'input':task+' forged'}
         with pytest.raises(RuntimeError,match='immutable reviewer input'):
             m['mq_native_gitlab_calls'](c,None,forged)
@@ -347,6 +346,7 @@ def test_installed_clients_direct_http_tools(native_workspace, ordinary_gitlab, 
             assert fixture['threads'][0]['notes'][0]['resolved'] is False
         assert len(server.requests) == len(steps())+1
     finally:
+        q.close()
         (Path(c[reviewer+'_home'])/'direct-provider.json').write_text(json.dumps(server.requests))
         (Path(c[reviewer+'_home'])/'direct-wire.json').write_text(json.dumps(fixture['wire']))
         if native:
@@ -406,7 +406,9 @@ def test_installed_codex_normal_cold_continuation_completes_held_review(flow,ord
         assert m['mq_consume'](f.config,f.q)
         saved=f.q.job(job['id'])
         assert saved['state']=='completed' and len(saved['stages'])==1
-        assert {k:v for k,v in saved['stages'][0].items() if k!='continuations'}==original
+        observed={k:v for k,v in saved['stages'][0].items() if k!='continuations'}
+        assert review_evidence([observed])==review_evidence([original])
+        assert saved['stages'][0]['scratch']['state']=='removed'
         assert f.q.mr(11,82)['reviewed_head']=='a'*40
         assert [c[0] for c in ordinary_gitlab['calls']]==['get_merge_request']
         assert 'csm-assessment' not in json.dumps(server.requests[-1]) and f.sends==[]

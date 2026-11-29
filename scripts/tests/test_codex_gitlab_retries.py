@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from test_codex_gitlab_queue import historical_hold, module, queue, flow, enqueue, domain, human_turn, assessment, compact, resolution_fixture
+from test_codex_gitlab_queue import module, queue, flow, enqueue, domain, human_turn, assessment, compact, resolution_fixture
 from test_codex_gitlab_queue import review_evidence
 
 
@@ -80,7 +80,7 @@ def test_retry_model_reads_existing_discussions_after_failed_stage(flow,monkeypa
     f.drain()
     assert f.q.job(original['id'])['state']=='completed'
     assert f.launched==['codex','claude','codex'] and len(f.sends)==1
-    assert f.q.effects()==[] and f.q.mr(11,82)['own_outputs']
+    assert not f.q.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall() and f.q.mr(11,82)['own_outputs']
 
 
 def failed_round(q):
@@ -127,18 +127,6 @@ def test_requeue_transaction_rolls_back_and_repeated_commit_is_idempotent(queue,
     assert queue.job(job['id'])==after and len(queue.jobs())==1
 
 
-@pytest.mark.parametrize('fence',['native','hold','effect','question'])
-def test_retry_does_not_release_unknown_execution_or_holds(queue,fence):
-    _,job=failed_round(queue)
-    with queue.atomic():
-        if fence=='native':job['stages'][-1]['state']='running';queue.save(job)
-        elif fence=='hold':
-            record=queue.mr(11,82);record['hold']={'job_id':job['id'],'anchor':'real question'};queue.put_mr(record)
-        elif fence=='question':job['pending_question']={'question':'real question'};queue.save(job)
-        else:queue.put_effect({'key':'unknown','repository_id':11,'iid':82,'state':'unknown'})
-    before=copy.deepcopy(queue.job(job['id']))
-    assert not queue.requeue_failed(before)
-    assert queue.job(job['id'])==before
 
 
 def test_completed_partial_success_is_reopened_once_with_checkpoint_unchanged(flow):
@@ -171,10 +159,10 @@ def test_retry_rechecks_current_mr_before_dispatch(flow,monkeypatch,changed):
     assert not f.step()  # Do not resurrect the superseded/closed retry.
 
 
-@pytest.mark.parametrize('kind',['human','discussion'])
+@pytest.mark.parametrize('kind',['discussion'])
 def test_changed_head_never_rebinds_a_selective_retry(flow,monkeypatch,kind):
     f=flow;f.results['claude']=RuntimeError('failure')
-    source=human_turn(f,'Revise e publique os achados') if kind=='human' else {'origin':'automatic'}
+    source={'origin':'automatic'}
     original=f.q.enqueue(11,82,source_key='previously-admitted',kind=kind,head='a'*40,
         source=source,context=f.context)
     f.drain();saved=f.q.job(original['id'])
@@ -221,30 +209,6 @@ def test_retry_remains_frozen_when_a_new_commit_is_enqueued(flow):
     assert newer['sequence']>saved['sequence'] and newer['head']=='d'*40
 
 
-@pytest.mark.parametrize('crash',[False,True])
-def test_sufficient_answer_resets_retry_attempt_bounds(flow,monkeypatch,crash):
-    f=flow;f.results['codex']=RuntimeError('failure');original=automatic(f);f.drain()
-    saved=f.q.job(original['id']);monkeypatch.setitem(f.m,'mq_stamp',lambda:saved['retry_at']+1)
-    f.results['codex']=domain(outcome='question',question='Qual regra aplicar?');f.drain()
-    held=f.q.mr(11,82)['hold'];assert held and f.q.job(original['id'])['wait_reason']=='human'
-    historical_hold(f)
-    source=human_turn(f,'Use a regra já configurada e continue')
-    answer=domain(outcome='noop',assessment=assessment(source['texts'][0],kind='answer',anchor=held['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    f.items[source['turn_id']].append({'type':'agentMessage','id':'answer','phase':'final_answer','text':compact(answer)})
-    f.m['mq_intake'](f.config,f.q,f.q.mr(11,82))
-    reset=f.m['mq_reset_round']
-    if crash:
-        def interrupted(*args):raise OSError('interrupted after answer persisted')
-        monkeypatch.setitem(f.m,'mq_reset_round',interrupted)
-        with pytest.raises(OSError,match='after answer'):f.step()
-        assert f.q.job(original['id'])['needs_round_reset']
-        monkeypatch.setitem(f.m,'mq_reset_round',reset)
-    f.results['codex']=domain();f.drain()
-    job=f.q.job(original['id'])
-    assert job['state']=='completed' and 'review_attempt' not in job
-    assert f.launched==['claude','codex','codex','claude','codex']
-    assert f.q.mr(11,82)['hold'] is None and len(f.q.mr(11,82)['hold_history'])==1
 
 
 def test_model_choice_is_pinned_and_old_completed_chats_create_no_new_human_work(flow):

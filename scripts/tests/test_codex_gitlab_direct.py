@@ -4,10 +4,183 @@ import json
 from pathlib import Path
 
 import pytest
-from test_codex_gitlab_queue import module, flow, domain, human_turn, assessment
+from test_codex_gitlab_queue import CLI, module, flow, domain, human_turn, assessment
 
 
-REVIEW_SKILL = Path(__file__).resolve().parents[2] / '.claude/skills/gitlab-mr-review/SKILL.md'
+REVIEW_SKILL = CLI.resolve().parents[2] / '.claude/skills/gitlab-mr-review/SKILL.md'
+
+
+@pytest.mark.parametrize('reviewer',['claude','codex'])
+def test_dispatch_preserves_all_contributing_discussion_changes(flow,reviewer):
+    f=flow
+    before=[{'id':1,'discussion':'existing','revision':'old','resolved':False}]
+    after=[{'id':1,'discussion':'existing','revision':'new','resolved':True},
+           {'id':2,'discussion':'new','revision':'added','resolved':False}]
+    first=f.q.enqueue(11,82,source_key='head-and-discussion',kind='code',head='a'*40,
+        source={'origin':'automatic','head':'a'*40,'note_delta':{'before':before,'after':after}},
+        context=copy.deepcopy(f.context),reviewers=[reviewer])
+    f.q.enqueue(11,82,source_key='later-discussion',kind='discussion',head='a'*40,
+        source={'origin':'automatic','note_delta':{'before':after,'after':after[:1]}},
+        context=copy.deepcopy(f.context),reviewers=[reviewer])
+    f.step()
+    stage=f.q.job(first['id'])['stages'][0]
+    if reviewer=='claude':
+        delivered=f.m['mq_claude_records'](f.config,stage['session'])[0]['message']['content']
+    else:
+        delivered=f.items[stage['turn_id']][0]['content'][0]['text']
+    assert delivered==stage['input']
+    assert 'Observed discussion changes:' in delivered
+    assert '"edited": [{"discussion": "existing", "note": 1}]' in delivered
+    assert '"resolution_changed": [{"discussion": "existing", "note": 1}]' in delivered
+    assert '"removed": [{"discussion": "new", "note": 2}]' in delivered
+    assert delivered.count('Contributing event:')==2
+
+
+@pytest.mark.parametrize('reviewer',['claude','codex'])
+def test_dispatch_explicitly_reports_unknown_discussion_delta(flow,reviewer):
+    job=automatic(flow,reviewers=[reviewer]);flow.step()
+    stage=flow.q.job(job['id'])['stages'][0]
+    assert 'Discussion delta unavailable:' in stage['input']
+
+
+@pytest.mark.parametrize('old_format',[None,'message-v1','message-v2','message-v3','message-v4','message-v5'])
+def test_only_current_input_is_accepted(flow,old_format):
+    job=automatic(flow,reviewers=['codex']);flow.step()
+    stage=copy.deepcopy(flow.q.job(job['id'])['stages'][0])
+    if old_format is None:stage.pop('input_format')
+    else:stage['input_format']=old_format
+    with pytest.raises(RuntimeError,match='immutable reviewer input'):
+        flow.m['mq_input_context'](flow.q,stage)
+
+
+def test_activation_never_resurrects_previous_model_work_or_chats(flow):
+    f=flow
+    job=automatic(f,reviewers=['codex']);f.drain()
+    old_chat=f.q.mr(11,82)['chats']['codex']
+    old_path=f.q.path
+    old_model=f.raw['model']
+    paths=[]
+    for model in ('different-model',old_model):
+        f.raw['model']=model;f.config_path.write_text(json.dumps(f.raw))
+        config=f.m['mq_config'](f.config_path)
+        assert config['generation_status']=='needs_activation'
+        assert not f.m['mq_status'](config)['initialized']
+        with pytest.raises(RuntimeError,match='fresh activation'):
+            f.m['MonitorQueue'](config)
+        config=f.m['mq_activate'](config,replace=True)
+        q=f.m['MonitorQueue'](config)
+        try:
+            paths.append(q.path)
+            assert q.jobs()==[] and q.mrs()==[]
+            fresh=q.enqueue(11,82,source_key='new-generation-code',kind='code',head='a'*40,
+                source={'origin':'automatic','head':'a'*40},context=copy.deepcopy(f.context),
+                reviewers=['codex'])
+            assert f.m['mq_step'](config,q)
+            assert q.job(fresh['id'])['stages'][0]['session']!=old_chat
+        finally:q.close()
+    assert len({old_path,*paths})==3
+    assert f.q.job(job['id'])['state']=='completed'
+    assert f.q.mr(11,82)['chats']['codex']==old_chat
+    with pytest.raises(RuntimeError,match='generation changed'):
+        f.m['mq_require_generation'](f.config)
+
+
+def test_activation_and_dispatch_share_stable_locks(flow):
+    import os
+    f=flow
+    lock=f.m['mq_lock'](f.config,'consumer')
+    try:
+        with pytest.raises(BlockingIOError):f.m['mq_activate'](f.config,replace=True)
+    finally:os.close(lock)
+    assert f.m['mq_config'](f.config_path)['queue_file']==str(f.q.path)
+
+
+def test_activation_refuses_configuration_changed_after_selection(flow):
+    f=flow
+    previous=f.q.path.parent.joinpath('active-generation.json').read_bytes()
+    f.raw['model']='changed-before-lock';f.config_path.write_text(json.dumps(f.raw))
+    with pytest.raises(RuntimeError,match='selection changed'):
+        f.m['mq_activate'](f.config,replace=True)
+    assert f.q.path.parent.joinpath('active-generation.json').read_bytes()==previous
+
+
+def test_tick_refuses_queue_directory_changed_while_acquiring_lock(flow,monkeypatch,tmp_path):
+    f=flow
+    raw={**f.raw,'queue_file':str(tmp_path/'other-queue'/'queue.sqlite3')}
+    other=tmp_path/'other.json';other.write_text(json.dumps(raw));other.chmod(0o600)
+    f.m['mq_activate'](f.m['mq_config'](other))
+    lock=f.m['mq_lock'];opened=[];queue=f.m['MonitorQueue']
+    def acquire(config,name,**kw):
+        descriptor=lock(config,name,**kw)
+        if name=='consumer':f.config_path.write_text(json.dumps(raw))
+        return descriptor
+    def open_queue(config,**kw):
+        opened.append(config['queue_file'])
+        return queue(config,**kw)
+    monkeypatch.setitem(f.m,'mq_lock',acquire)
+    monkeypatch.setitem(f.m,'MonitorQueue',open_queue)
+    monkeypatch.setitem(f.m,'mq_scan',lambda *a:None)
+    with pytest.raises(RuntimeError,match='selection changed'):
+        f.m['mq_tick'](f.config_path)
+    assert opened==[]
+
+
+def test_activation_initializes_database_before_durable_selector_publication(flow,monkeypatch):
+    import os
+    import stat
+    f=flow;sync=[];prepared=[]
+    fsync=os.fsync;replace=os.replace;queue=f.m['MonitorQueue'];lock=f.m['mq_lock']
+    old=f.q.path.parent.joinpath('active-generation.json').read_bytes()
+    def flush(descriptor):
+        sync.append('directory' if stat.S_ISDIR(os.fstat(descriptor).st_mode) else 'file')
+        fsync(descriptor)
+    def create(config,**kw):
+        for name in ('consumer','work'):
+            with pytest.raises(BlockingIOError):lock(config,name)
+        result=queue(config,**kw)
+        assert result.meta('identity') and result.meta('epoch')
+        prepared.append(config['queue_file'])
+        return result
+    def publish(source,target):
+        if Path(target).name=='active-generation.json':
+            assert prepared and sync==['file']
+            assert Path(target).read_bytes()==old
+        replace(source,target)
+    monkeypatch.setattr(os,'fsync',flush)
+    monkeypatch.setattr(os,'replace',publish)
+    monkeypatch.setitem(f.m,'MonitorQueue',create)
+    config=f.m['mq_activate'](f.config,replace=True)
+    assert prepared==[config['queue_file']] and sync==['file','directory']
+
+
+@pytest.mark.parametrize('reviewer',['codex','claude'])
+def test_configuration_changed_during_preparation_never_issues_model_input(flow,monkeypatch,reviewer):
+    f=flow
+    def change():
+        f.raw['model']='changed-during-preparation';f.config_path.write_text(json.dumps(f.raw))
+    if reviewer=='codex':
+        native=f.m['monitor_native']
+        def request(config,method,params,**kw):
+            if method=='thread/name/set':change()
+            return native(config,method,params,**kw)
+        monkeypatch.setitem(f.m,'monitor_native',request)
+    else:
+        arguments=f.m['mq_claude_arguments']
+        def prepare(*a,**kw):
+            value=arguments(*a,**kw);change();return value
+        monkeypatch.setitem(f.m,'mq_claude_arguments',prepare)
+    job=automatic(f,reviewers=[reviewer]);f.step()
+    stage=f.q.job(job['id'])['stages'][0]
+    assert stage['state']=='failed' and stage['error']['not_started']
+    assert f.launched==[] and f.sends==[]
+
+
+@pytest.mark.parametrize('kind',['human','intake','presentation'])
+def test_retired_job_kinds_are_not_accepted(flow,kind):
+    with pytest.raises(RuntimeError,match='invalid queue job kind'):
+        flow.q.enqueue(11,82,source_key='retired-kind',kind=kind,head='a'*40,
+            source={'origin':'human','texts':['prior assessment']},context=flow.context)
+    assert flow.q.jobs()==[]
 
 
 def automatic(f,reviewers=None):
@@ -15,18 +188,6 @@ def automatic(f,reviewers=None):
         source={'origin':'automatic','head':'a'*40},context=copy.deepcopy(f.context),reviewers=reviewers)
 
 
-@pytest.mark.parametrize('version',['v1','v2'])
-@pytest.mark.parametrize('mutation',[None,'text','context','version'])
-def test_captured_original_message_stays_on_its_original_reader(flow,mutation,version):
-    stage=json.loads((Path(__file__).parent/('fixtures/gitlab-message-'+version+'.json')).read_text())
-    if mutation=='text':stage['input']+=' forged'
-    if mutation=='context':stage['input_context']['head']='b'*40
-    if mutation=='version':stage['input_format']='message-v99'
-    if mutation:
-        with pytest.raises(RuntimeError,match='immutable reviewer input'):flow.m['mq_input_context'](flow.q,stage)
-    else:
-        assert flow.m['mq_input_context'](flow.q,stage)==stage['input_context']
-        assert stage['input_format']=='message-'+version
 
 
 @pytest.mark.parametrize('text',[
@@ -68,7 +229,7 @@ def test_different_reviewed_head_never_advances_admitted_checkpoint(flow):
     flow.drain()
     assert flow.q.job(job['id'])['state']=='completed'
     assert flow.q.mr(11,82)['reviewed_head'] is None
-    assert not flow.q.effects()
+    assert not flow.q.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 @pytest.mark.parametrize('context_change',['head','closed','merged'])
@@ -86,7 +247,7 @@ def test_new_stage_uses_normal_gitlab_without_private_server(flow):
     job=automatic(flow);flow.step();saved=flow.q.job(job['id']);stage=saved['stages'][0]
     c=flow.m['mq_workspace_config'](flow.config,saved)
     selection=flow.m['mq_native_selection'](c)['config']
-    assert stage['protocol']=='direct' and stage['input_format']=='message-v5'
+    assert stage['protocol']=='direct' and stage['input_format']=='current'
     assert 'gitlab_review' not in stage['input'] and 'Exact admitted head:' not in stage['input']
     assert 'mcp_servers.gitlab_review' not in selection
     server=selection['mcp_servers.gitlab']
@@ -262,7 +423,7 @@ def test_question_snapshot_failure_preserves_final_and_blocks_only_same_mr(flow,
     assert saved['wait_reason']=='question_scope' and saved['question_scope_pending']
     assert saved['stages'][0]['result']['question']=='Qual regra vale?'
     assert flow.q.mr(11,82)['hold'] is None
-    later=flow.q.enqueue(11,82,source_key='later',kind='human',head='a'*40,source={'origin':'human'},context={})
+    later=flow.q.enqueue(11,82,source_key='later',kind='discussion',head='a'*40,source={'origin':'automatic'},context={})
     other=flow.q.enqueue(11,83,source_key='other',kind='discussion',head='a'*40,source={'origin':'automatic'},context={})
     reserved=flow.q.reserve({11});assert reserved['id']==other['id']
     flow.q.finish(reserved,'fixture other settled')
@@ -272,36 +433,10 @@ def test_question_snapshot_failure_preserves_final_and_blocks_only_same_mr(flow,
     assert flow.q.job(later['id'])['state']=='pending'
 
 
-def test_old_preparation_retirement_preserves_success_and_retry_boundary(flow):
-    job=automatic(flow);job=flow.q.reserve({11})
-    old=flow.q.stage_start(job,'claude','first');flow.q.stage_end(job,old['id'],result=domain(),terminal=True)
-    stage=flow.q.stage_start(job,'codex','old unused');stage['protocol']='tools'
-    with flow.q.atomic():flow.q.save(job)
-    flow.q.retire_preparation(job,stage)
-    assert flow.q.next_reviewer(job)=='codex' and job['stages']==[old]
-    assert job['retired_preparations'][0]['id']==stage['id']
-    assert stage['id'] in {s['id'] for s in flow.m['mq_all_stages'](flow.q)}
-    with pytest.raises(RuntimeError):flow.q.retire_preparation(job,stage)
 
 
-@pytest.mark.parametrize('delivery',['sending','accepted'])
-def test_unknown_old_delivery_cannot_be_retired(flow,delivery):
-    job=automatic(flow);job=flow.q.reserve({11});stage=flow.q.stage_start(job,'claude','old')
-    stage.update(protocol='tools',delivery=delivery)
-    with flow.q.atomic():flow.q.save(job)
-    before=copy.deepcopy(job)
-    with pytest.raises(RuntimeError,match='non-issue'):flow.q.retire_preparation(job,stage)
-    assert flow.q.job(job['id'])==before
 
 
-def test_legacy_completion_still_requires_its_original_signal(flow):
-    job=automatic(flow);stage={'protocol':'tools'}
-    observed={'text':'Original readable summary','anchor':'final','turn_id':'original','source_id':'source'}
-    assert flow.m['mq_tool_result'](flow.q,job,stage,observed)[0] is None
-    stage['finish_intent']={'identity':{'turn_id':'original','source_id':'source','call_id':'call'}}
-    assert flow.m['mq_tool_result'](flow.q,job,stage,observed)[0]['outcome']=='complete'
-    observed['turn_id']='foreign'
-    assert flow.m['mq_tool_result'](flow.q,job,stage,observed)[0] is None
 
 
 @pytest.mark.parametrize('receipt',['full-before','full-after','projected','missing'])
@@ -351,32 +486,17 @@ def test_gitlab_inventory_admits_new_note_regardless_of_reviewer_output(flow,mon
     assert len(f.q.jobs('pending'))==1
     assert f.q.jobs('pending')[0]['kind']=='discussion'
     f.drain()
+    before=f.m['mq_note_versions'](f.context['threads'])
+    note.update(body='Changed alongside the new head',updated_at='2026-10-21T00:00:00Z')
     f.context['head']='b'*40
     f.m['mq_inventory'](f.config,f.q)
     pending=f.q.jobs('pending')
     assert len(pending)==1 and pending[0]['kind']=='code'
     assert pending[0]['head']=='b'*40 and pending[0]['reviewers']==['claude','codex']
+    assert pending[0]['source']['note_delta']=={
+        'before':before,'after':f.m['mq_note_versions'](f.context['threads'])}
 
 
-def test_mr78_partial_native_artifact_no_longer_requires_a_private_reader(flow):
-    artifact=json.loads((Path(__file__).parent/'fixtures/gitlab-direct-mr78.json').read_text())
-    assert artifact['capture_kind']=='partial-authenticated-native-artifact'
-    assert artifact['read_error']=='Error executing tool read_mr: MR head changed or MR is closed/merged'
-    assert 'read_mr' in artifact['final_question'] and 'gitlab_review' in artifact['old_task_prefix']
-    # Replay only the captured terminal-signal boundary, then exercise the new route synthetically.
-    original={'repository_id':11,'iid':78,'head':artifact['head'],'kind':'code'}
-    observed={'text':artifact['final_question'],'anchor':artifact['final_id'],
-        'turn_id':artifact['turn_id'],'source_id':artifact['registered_source_id']}
-    stage={'question_intent':artifact['native_signal']}
-    result,error=flow.m['mq_tool_result'](flow.q,original,stage,observed)
-    assert error is None and result['question']==artifact['final_question']
-    assert flow.m['mq_tool_result'](flow.q,original,stage,{**observed,'turn_id':'foreign'})[0] is None
-    job=automatic(flow,reviewers=['codex']);flow.step()
-    stage=flow.q.job(job['id'])['stages'][0]
-    assert 'read_mr' not in stage['input'] and 'admitted head' not in stage['input']
-    assert 'Head changes, closed MRs and transport failures are not human decisions' in flow.m['mq_instructions']()
-    flow.context['head']='c'*40;flow.drain()
-    assert flow.q.mr(11,82)['hold'] is None and flow.q.mr(11,82)['reviewed_head'] is None
 
 
 @pytest.mark.parametrize('change',['source','server','repository','mr','error','missing_result'])
@@ -398,18 +518,6 @@ def test_own_output_proof_requires_exact_native_target_and_success(flow,change):
     assert len(f.context['threads'])==1 # A real fixture send exists, but is not presumed own activity.
 
 
-def test_supplied_constraints_are_preserved_when_generated_head_line_is_removed(module):
-    data=json.loads((Path(__file__).parent/'fixtures/gitlab-message-v1.json').read_text())['input_context']
-    constraint='Exact admitted head: '+'b'*40+'\nFor a review call finish_review is quoted context here.'
-    data['original_source']={'origin':'human','texts':[constraint]}
-    data['answers']=[{'texts':[constraint]}]
-    data['hold']={'question':constraint,'scope':{'effects':['finding'],'discussions':[]}}
-    data['prior_reviewers']=[{'reviewer':'claude','summary':constraint}]
-    old=module['mq_render_input_v1'](data).split('--- BEGIN SUPPLIED CONTEXT ---',1)[1]
-    new=module['mq_render_input'](data)
-    assert new.split('--- BEGIN SUPPLIED CONTEXT ---',1)[1]==old
-    assert new.count(constraint)==4
-    assert ('Exact admitted head: '+'a'*40) not in new.split('--- BEGIN SUPPLIED CONTEXT ---',1)[0]
 
 
 def test_fenced_question_keeps_exact_native_anchor_and_accepts_answer_after_restart(flow):
@@ -450,7 +558,7 @@ def test_text_only_resolution_has_no_invented_revision_receipt(flow):
     assert own and all(value is None for value in own.values()) # reply only, no guessed resolution delta
     resolve=next(i for i in f.items[saved['stages'][0]['turn_id']] if i.get('tool')=='resolve_merge_request_thread')
     assert f.m['mq_tool_payload'](resolve['result']) is None
-    assert f.q.effects()==[]
+    assert not f.q.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 def native_hold(f,reviewers=None):
@@ -610,23 +718,6 @@ def test_claude_held_continuation_requires_sealed_actual_ancestry(flow,case):
     assert f.sends==[]
 
 
-@pytest.mark.parametrize('protocol',['tools','direct'])
-def test_historical_question_uses_original_assessment_and_preserves_uncertain_fence(flow,protocol):
-    from test_codex_gitlab_queue import historical_hold, compact
-    f=flow;job,hold=native_hold(f);historical_hold(f,protocol)
-    saved=f.q.job(job['id'])
-    with f.q.atomic():
-        saved.update(wait_reason='effect_unknown');f.q.save(saved)
-        f.q.put_effect({'key':'historical-uncertain','repository_id':11,'iid':82,'job_id':job['id'],
-            'stage_id':hold['stage_id'],'state':'unknown','kind':'reply'})
-    source=human_turn(f,'Use a regra atual e continue')
-    answer=domain(assessment={'kind':'answer','summary':'continue','text_basis':source['texts'],
-        'scope':{'effects':['finding'],'discussions':[]},'question_anchor':hold['anchor']})
-    f.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':compact(answer)})
-    f.m['mq_intake'](f.config,f.q,f.q.mr(11,82));f.drain()
-    assert f.q.job(job['id'])['wait_reason']=='effect_unknown' and f.q.mr(11,82)['hold']==hold
-    assert f.q.mr(11,82)['pending_answers'][0]['source']==source
-    assert f.q.effect('historical-uncertain')['state']=='unknown' and f.launched==['codex'] and f.sends==[]
 
 
 @pytest.mark.parametrize('case',['original-input','original-final','foreign-chat'])
@@ -677,43 +768,6 @@ def test_claude_unrelated_leaf_marker_does_not_seal_an_unfinished_answer(flow):
     assert f.q.job(job['id'])==before and f.q.mr(11,82)['hold']==hold and f.sends==[]
 
 
-@pytest.mark.parametrize('reviewer',['codex','claude'])
-def test_unissued_frozen_v2_uses_actual_new_chat_instruction_policy(flow,monkeypatch,reviewer):
-    f=flow;f.results[reviewer]=domain(outcome='question',question='Qual regra devo usar?')
-    job=automatic(f,reviewers=[reviewer])
-    external=f.m['monitor_native'] if reviewer=='codex' else f.m['mq_service_command']
-    def before_issue(c,operation,*args,**kwargs):
-        if operation=='thread/start' or isinstance(operation,list) and operation[0]=='systemd-run':
-            raise f.m['MonitorCycleYield']('no native execution issued',issued=False)
-        return external(c,operation,*args,**kwargs)
-    key='monitor_native' if reviewer=='codex' else 'mq_service_command'
-    monkeypatch.setitem(f.m,key,before_issue)
-    with pytest.raises(f.m['MonitorCycleYield']):f.step()
-    saved=f.q.job(job['id']);stage=saved['stages'][0]
-    assert stage['delivery']=='prepared' and not f.launched
-    # A previously frozen input remains on v2; only this disposable preparation is seeded.
-    data=stage['input_context'];original=f.m['mq_render_input_v2'](data)
-    with f.q.atomic():
-        stage.update(input=original,input_format='message-v2');stage.pop('instructions_version',None);f.q.save(saved)
-    if reviewer=='claude':
-        # A real old preparation's manifest/stdin carry the same old bytes, before any send.
-        path=f.q.path.parent/'executions'/stage['id']/'manifest.json'
-        import hashlib
-        manifest=json.loads(path.read_text());manifest['input_digest']=f.m['monitor_digest'](original)
-        path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
-        stage['manifest_digest']=f.m['monitor_digest'](path.read_text())
-        path.with_name('stdin').write_text(original)
-        with f.q.atomic():f.q.save(saved)
-    monkeypatch.setitem(f.m,key,external);f.drain()
-    held=f.q.mr(11,82)['hold'];issued=f.q.job(job['id'])['stages'][0]
-    assert issued['input']==original and issued['input_format']=='message-v2'
-    assert issued['instructions_version']==f.m['MQ_INSTRUCTIONS_VERSION']
-    assert f.m['mq_input_context'](f.q,issued)==data
-    if reviewer=='codex':native_answer(f)
-    else:claude_answer(f,held)
-    f.m['mq_intake'](f.config,f.q,f.q.mr(11,82));f.drain()
-    assert f.q.mr(11,82)['hold'] is None and f.q.job(job['id'])['state']=='completed'
-    assert f.launched==[reviewer] and len(f.q.jobs())==1 and f.sends==[]
 
 
 @pytest.mark.parametrize('limit',['pages','earlier-replies'])
@@ -769,41 +823,8 @@ def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manua
     assert f.m['mq_restart_review'](f.config,job['id'],hold['stage_id'],'explicit new review')==result
 
 
-def test_previously_admitted_human_work_uses_native_continuation_without_code_credit(flow):
-    f=flow;source=human_turn(f,'Revise esta discussão e publique a resposta')
-    f.results['codex']=domain(outcome='question',question='Qual regra devo usar?')
-    job=f.q.enqueue(11,82,source_key='previous-human',kind='human',head='a'*40,
-        source=source,context=f.context,reviewers=['codex'])
-    f.drain();assert f.q.mr(11,82)['hold']
-    native_answer(f);f.m['mq_intake'](f.config,f.q,f.q.mr(11,82));f.drain()
-    assert f.q.job(job['id'])['state']=='completed' and f.q.mr(11,82)['hold'] is None
-    assert f.q.mr(11,82)['reviewed_head'] is None and len(f.q.jobs())==1 and f.launched==['codex'] and f.sends==[]
 
 
-def test_already_admitted_historical_intake_keeps_its_explicit_initial_task_contract(flow):
-    from test_codex_gitlab_queue import assessment
-    f=flow
-    previous=f.q.enqueue(11,82,source_key='earlier-discussion',kind='discussion',head='a'*40,
-        source={'origin':'automatic'},context=f.context,reviewers=['codex'])
-    f.drain();earlier=f.q.job(previous['id'])['stages'][0]['session']
-    source=human_turn(f,'explique a regra atual')
-    a=assessment(source['texts'][0],kind='explanation');a['scope']={'effects':[],'discussions':[]}
-    f.results['codex']=domain(outcome='noop',assessment=a)
-    job=f.q.enqueue(11,82,source_key='already-admitted-intake',kind='intake',head='a'*40,
-        source=source,context=f.context,reviewers=['codex'])
-    request=f.m['monitor_native'];instructions=[]
-    def native(c,method,params,**kw):
-        if method=='thread/start':instructions.append(params['developerInstructions'])
-        return request(c,method,params,**kw)
-    # Capture actual creation instructions, while keeping the real FIFO and parser.
-    from unittest.mock import patch
-    with patch.dict(f.m,{'monitor_native':native}):f.drain()
-    assert len(instructions)==1 and 'already-admitted historical read-only assessment' in instructions[0]
-    assert 'csm-assessment' in instructions[0] and 'normal later human messages' in instructions[0]
-    assert f.q.job(job['id'])['state']=='completed' and len(f.q.jobs())==2
-    assert f.q.mr(11,82)['reviewed_head'] is None and f.sends==[]
-    assert f.q.job(job['id'])['stages'][0]['session']!=earlier
-    assert 'csm-assessment' not in f.m['mq_instructions']()
 
 
 def test_transient_native_revalidation_retries_same_sufficient_answer(flow,monkeypatch):

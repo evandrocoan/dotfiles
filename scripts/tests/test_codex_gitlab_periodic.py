@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from test_codex_gitlab_queue import historical_hold, assessment, domain, flow, human_turn, module, rendered, compact
+from test_codex_gitlab_queue import assessment, domain, flow, human_turn, module, rendered, compact
 
 
 def enqueue(f, iid=82):
@@ -23,14 +23,6 @@ def quiet_scan(f, monkeypatch):
     monkeypatch.setitem(f.m,'mq_intake',lambda *a:None)
 
 
-def test_interactive_inventory_does_not_invalidate_background(module,monkeypatch):
-    m=module['mq_step'].__globals__
-    background={'kind':'background','id':'worker','sessionId':'session','cwd':'/fixture',
-        'name':'owned','state':'running'}
-    interactive={'kind':'interactive','pid':42,'sessionId':'other','cwd':'/other',
-        'name':'manual','status':'idle'}
-    monkeypatch.setitem(m,'mq_claude_command',lambda *a:json.dumps([interactive,background]))
-    assert m['mq_claude_agents']({})==[background]
 
 
 @pytest.mark.parametrize('custom',[False,True])
@@ -87,26 +79,6 @@ def test_ticks_with_active_reviewer_do_not_wait_or_start_another(flow,monkeypatc
     assert flow.launched==['claude','codex']
 
 
-def test_slow_uncertain_readback_rotates_without_starving_ready_work(flow,monkeypatch):
-    f=flow;quiet_scan(f,monkeypatch)
-    blocked=[]
-    for iid in (90,91):
-        queued=enqueue(f,iid);job=f.q.reserve({11});assert job['id']==queued['id']
-        f.q.park(job,'effect_unknown');blocked.append(job['id'])
-    ready=enqueue(f);context=f.m['mq_context'];attempts=[]
-    def slow(c,iid,**kwargs):
-        if iid in (90,91):
-            attempts.append(iid)
-            # The I/O boundary exhausted its deadline. Consumer/recovery logic remains real.
-            assert c['_cycle_deadline']-time.monotonic()<=c['cycle_seconds']/4
-            raise f.m['MonitorCycleYield']('fixture HTTP exhausted read-back budget')
-        return context(c,iid,**kwargs)
-    monkeypatch.setitem(f.m,'mq_context',slow)
-    for _ in range(3):f.tick()
-    assert attempts==[90,91,90]
-    assert f.launched==['claude','codex'] and f.q.job(ready['id'])['state']=='completed'
-    assert all(f.q.job(identifier)['wait_reason']=='effect_unknown' for identifier in blocked)
-    assert not f.sends
 
 
 @pytest.mark.parametrize('stop_confirmed',[False,True])
@@ -132,20 +104,6 @@ def test_expired_owned_reviewer_only_progresses_after_stop_confirmation(flow,mon
     assert flow.launched==(['claude','codex'] if stop_confirmed else ['claude'])
 
 
-def test_expired_unacknowledged_attempt_retains_intent_and_capacity(flow,monkeypatch):
-    quiet_scan(flow,monkeypatch)
-    def lost(c,args):raise RuntimeError('lost launch acknowledgment')
-    monkeypatch.setitem(flow.m,'mq_claude_command',lost)
-    job=enqueue(flow);flow.tick()
-    job=flow.q.job(job['id']);stage=job['stages'][0]
-    flow.m['mq_update_stage'](flow.q,job,stage['id'],review_deadline=1)
-    monkeypatch.setitem(flow.m,'mq_claude_agents',lambda *a:[])
-    flow.tick()
-    saved=flow.q.job(job['id'])
-    assert saved['state']=='running' and saved['stages'][0]['cancel_requested_at']
-    assert saved['stages'][0]['review_deadline']==1
-    assert flow.launched==[]
-    assert 'unacknowledged' in flow.q.meta('consumer_error')['error']
 
 
 def test_acceptance_and_mr_ownership_commit_together(flow,monkeypatch):
@@ -207,33 +165,6 @@ def test_ready_progression_precedes_inventory_that_uses_its_budget(flow,monkeypa
 
 
 
-@pytest.mark.parametrize('changed',[None,'version','binary','message','session'])
-def test_original_launch_only_trust_rejection_requires_unchanged_identity(flow,tmp_path,monkeypatch,changed):
-    binary=tmp_path/'claude-fixture';binary.write_text('fixture');binary.chmod(0o700)
-    flow.config['claude_bin']=str(binary)
-    def lost(c,args):raise RuntimeError('legacy original launch failed')
-    monkeypatch.setitem(flow.m,'mq_claude_command',lost)
-    job=enqueue(flow);flow.step()
-    job=flow.q.job(job['id']);stage=job['stages'][0]
-    message=f"Claude CLI failed: Workspace not trusted. Run `claude` in {flow.config['cwd']} once and accept the trust prompt, then retry."
-    # Arrange a previously issued legacy attempt; new launches never use this transport.
-    with flow.q.atomic():
-        for key in ('transport','unit','manifest_digest','service_identity','session','background_id','invocation'):
-            stage.pop(key,None)
-        flow.q.save(job)
-    flow.m['mq_update_stage'](flow.q,job,stage['id'],error={'message':message})
-    monkeypatch.setitem(flow.m,'mq_claude_agents',lambda *a:[])
-    monkeypatch.setitem(flow.m,'mq_claude_command',lambda *a:'new version' if changed=='version' else '2.1.289 (Claude Code)\n')
-    if changed=='message':flow.m['mq_update_stage'](flow.q,job,stage['id'],error={'message':message+' other operation'})
-    if changed=='session':flow.m['mq_update_stage'](flow.q,job,stage['id'],session='already-issued-session')
-    if changed=='binary':flow.m['mq_update_stage'](flow.q,job,stage['id'],started_at=0)
-    flow.step()
-    saved=flow.q.job(job['id'])
-    assert saved['stages'][0]['state']==('failed' if changed is None else 'running')
-    if changed is None:
-        assert saved['stages'][0]['error']['not_started']
-        assert saved['stages'][0]['error']['evidence']['version']=='2.1.289'
-        assert flow.q.mr(11,82)['reviewed_head'] is None
 
 
 def test_slow_human_intake_rotates_to_later_mr_on_next_cycle(flow,monkeypatch):
@@ -275,11 +206,6 @@ def test_partial_inventory_continues_after_slow_mr_without_restarting_page(flow,
     assert flow.q.jobs('pending')[0]['iid']==2
 
 
-@pytest.mark.parametrize('bad',[{}, {'kind':'background','id':'worker'}, {'kind':'unknown'}])
-def test_malformed_inventory_cannot_authorize_execution(module,monkeypatch,bad):
-    m=module['mq_step'].__globals__
-    monkeypatch.setitem(m,'mq_claude_command',lambda *a:json.dumps([bad]))
-    with pytest.raises(RuntimeError):m['mq_claude_agents']({})
 
 
 @pytest.mark.parametrize('logged_in',[False,True])
@@ -298,32 +224,11 @@ def test_print_preflight_checks_login_and_manager_without_background_inventory(m
         assert operations==['auth']
 
 
-@pytest.mark.parametrize('operation,issued',[('agents',False),('stop',True)])
-def test_command_timeout_at_cycle_deadline_yields_with_delivery_evidence(module,tmp_path,monkeypatch,operation,issued):
-    m=module['mq_step'].__globals__
-    def timeout(argv,**kw):raise subprocess.TimeoutExpired(argv,kw['timeout'])
-    monkeypatch.setattr(subprocess,'run',timeout)
-    monkeypatch.setitem(m,'mq_expired',lambda c:True)
-    config={'claude_home':str(tmp_path),'claude_bin':'fixture','cwd':str(tmp_path),'native_timeout':1}
-    with pytest.raises(m['MonitorCycleYield']) as yielded:m['mq_claude_command'](config,[operation,'fixture'])
-    assert yielded.value.issued is issued
 
 
-def test_cycle_timeout_after_possible_launch_preserves_sending_identity(flow,monkeypatch):
-    quiet_scan(flow,monkeypatch);job=enqueue(flow)
-    def uncertain(*args):raise flow.m['MonitorCycleYield']('possible accepted input',issued=True)
-    monkeypatch.setitem(flow.m,'mq_claude_command',uncertain)
-    flow.tick()
-    saved=flow.q.job(job['id']);stage=saved['stages'][0]
-    assert stage['state']=='running' and stage['delivery']=='sending'
-    assert stage['input'] and stage['name'] and stage['review_deadline']
-    monkeypatch.setitem(flow.m,'mq_claude_agents',lambda *a:[])
-    flow.tick()
-    assert flow.q.job(job['id'])['stages'][0]['id']==stage['id']
-    assert flow.launched==[]
 
 
-@pytest.mark.parametrize('method',['GET','POST'])
+@pytest.mark.parametrize('method',['GET'])
 def test_http_deadline_bounds_trickling_response_not_only_socket_inactivity(module,monkeypatch,method):
     m=module['mq_step'].__globals__;stop=threading.Event();requests=[]
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -347,8 +252,7 @@ def test_http_deadline_bounds_trickling_response_not_only_socket_inactivity(modu
     started=time.monotonic()
     try:
         with pytest.raises(m['MonitorCycleYield']) as yielded:
-            if method=='GET':api.get('/fixture')
-            else:m['mq_send'](api,'POST','/fixture',{'body':'fixture'})
+            api.get('/fixture')
         assert time.monotonic()-started<.3
         assert yielded.value.issued is (method=='POST')
         assert requests==[method]
@@ -356,139 +260,12 @@ def test_http_deadline_bounds_trickling_response_not_only_socket_inactivity(modu
         stop.set();server.shutdown();server.server_close();worker.join(2)
 
 
-@pytest.mark.parametrize('failure',['slow','unavailable'])
-def test_old_session_cannot_hide_sufficient_answer_in_later_claude_session(flow,monkeypatch,failure):
-    flow.results['claude']=domain(outcome='question',question='Qual regra de CSP considerar?')
-    job=enqueue(flow);flow.drain();hold=flow.q.mr(11,82)['hold']
-    historical_hold(flow)
-    assert hold['provider']=='claude'
-    text='considere a regra atual e continue';source=str(uuid.uuid4());final=str(uuid.uuid4())
-    answer=domain(assessment=assessment(text,kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    target=next((Path(flow.config['claude_home'])/'projects').glob('*/'+hold['session']+'.jsonl'))
-    rows=[{'type':'user','uuid':source,'parentUuid':hold['native_anchor'],'sessionId':hold['session'],
-        'cwd':flow.config['cwd'],'message':{'content':text}},
-        {'type':'assistant','uuid':final,'parentUuid':source,'sessionId':hold['session'],
-         'message':{'id':'message-'+final,'stop_reason':'end_turn','content':[{'type':'text','text':compact(answer)}]}},
-        {'type':'system','subtype':'turn_duration','uuid':str(uuid.uuid4()),'parentUuid':final,'sessionId':hold['session']}]
-    with target.open('a') as stream:
-        for row in rows:stream.write(json.dumps(row)+'\n')
-    old=str(uuid.uuid4());record=flow.q.mr(11,82)
-    record['codex_contexts']={old:{'cwd':flow.config['cwd'],'project_id':None,'roots':[flow.config['cwd']]},
-        **record.get('codex_contexts',{})}
-    with flow.q.atomic():flow.q.put_mr(record)
-    original=flow.m['monitor_native']
-    def native(c,method,params,**kw):
-        if params.get('threadId')==old:
-            error=flow.m['MonitorCycleYield'] if failure=='slow' else RuntimeError
-            raise error('unreadable historical session')
-        return original(c,method,params,**kw)
-    monkeypatch.setitem(flow.m,'monitor_native',native)
-    for _ in range(2):
-        try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-        except (RuntimeError,flow.m['MonitorCycleYield']):pass
-    record=flow.q.mr(11,82)
-    assert record['hold']==hold
-    assert flow.q.job(job['id'])['wait_reason']=='answer_ready'
-    assert record['pending_answers'][0]['source']['session']==hold['session']
-    assert record['pending_answers'][0]['source']['source_id']==source
-    flow.results.update(claude=domain(),codex=domain());flow.drain()
-    record=flow.q.mr(11,82)
-    assert record['hold'] is None and record['hold_history'][0]['answer']['source_id']==source
 
 
-def test_slow_earlier_source_in_same_session_does_not_hide_answer(flow,monkeypatch):
-    flow.results.update(claude=RuntimeError('terminal'),codex=domain(outcome='question',question='Qual regra considerar?'))
-    job=enqueue(flow);flow.drain();hold=flow.q.mr(11,82)['hold']
-    historical_hold(flow)
-    old=human_turn(flow,'primeiro pedido antigo')
-    source=human_turn(flow,'considere a regra atual e continue')
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':compact(answer)})
-    original=flow.m['mq_codex_items']
-    def items(c,session,turn):
-        if turn==old['turn_id']:raise flow.m['MonitorCycleYield']('slow earlier turn')
-        return original(c,session,turn)
-    monkeypatch.setitem(flow.m,'mq_codex_items',items)
-    for _ in range(2):
-        try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-        except flow.m['MonitorCycleYield']:pass
-    assert flow.q.job(job['id'])['wait_reason']=='answer_ready'
-    assert flow.q.mr(11,82)['pending_answers'][0]['source']==source
-    assert flow.q.mr(11,82)['hold']==hold
 
 
-def test_recorded_mixed_inventory_artifact_preserves_native_acceptance(flow,monkeypatch):
-    capture=json.loads((Path(__file__).parent/'fixtures'/'claude-agents-mixed.json').read_text())
-    assert capture['capture_kind']=='recorded-artifact'
-    assert any(r['kind']=='interactive' and 'id' not in r for r in capture['response'])
-    original=flow.m['mq_claude_command'];consumed=[]
-    def command(c,args):
-        output=original(c,args)
-        if args==capture['operation'] and not consumed:
-            consumed.append(args)
-            return json.dumps([*capture['response'],*json.loads(output)])
-        return output
-    monkeypatch.setitem(flow.m,'mq_claude_command',command)
-    job=enqueue(flow);flow.step()
-    saved=flow.q.job(job['id']);stage=saved['stages'][0]
-    with flow.q.atomic():
-        stage['protocol']='tools';stage.pop('transport');stage['background_id']=stage['session'][:8];stage['delivery']='sending'
-        flow.q.save(saved)
-    flow.m['mq_claude_accept'](flow.config,flow.q,saved,stage)
-    assert stage['delivery']=='accepted' and stage['session']
-    assert flow.q.mr(11,82)['chats']['claude']==stage['session']
-    flow.drain()
-    assert consumed==[capture['operation']]
-    saved=flow.q.job(job['id'])
-    assert [s['state'] for s in saved['stages']]==['failed','succeeded']
-    assert saved['wait_reason']=='reviewer_retry' and saved['review_attempt']['reviewers']==['claude']
-    assert flow.launched==['claude','codex'] and flow.sends==[]
 
 
-@pytest.mark.parametrize('question_first',[False,True])
-def test_paged_history_resumes_answer_order_proof_across_cycles(flow,monkeypatch,question_first):
-    flow.results.update(claude=RuntimeError('terminal'),codex=domain(outcome='question',question='Qual regra considerar?'))
-    job=enqueue(flow);flow.drain();hold=flow.q.mr(11,82)['hold']
-    historical_hold(flow)
-    source=human_turn(flow,'considere a regra atual e continue')
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':compact(answer)})
-    session=hold['session'];native=flow.m['monitor_native'];calls=[];clock=[0];budget=[0]
-    question=next(t for t in flow.turns[session] if t['id']==hold['turn_id'])
-    user=next(t for t in flow.turns[session] if t['id']==source['turn_id'])
-    filler={'id':'empty-old-turn','status':'completed'};flow.items[filler['id']]=[]
-    pages=[[question if question_first else user],[filler],[user if question_first else question]]
-    def paged(c,method,params,**kw):
-        if method=='thread/turns/list':
-            page=int(params.get('cursor','0'));calls.append(page)
-            # Each invocation can finish two pages; a whole-history read cannot finish.
-            clock[0]+=1
-            if clock[0]>budget[0]:raise flow.m['MonitorCycleYield']('history share exhausted')
-            return {'data':pages[page],'nextCursor':str(page+1) if page+1<len(pages) else None}
-        return native(c,method,params,**kw)
-    monkeypatch.setitem(flow.m,'monitor_native',paged)
-    for _ in range(12):
-        budget[0]=clock[0]+2
-        try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-        except (RuntimeError,flow.m['MonitorCycleYield']):pass
-        if flow.q.job(job['id'])['wait_reason']=='answer_ready':break
-    record=flow.q.mr(11,82)
-    assert record['hold']==hold and flow.sends==[]
-    if question_first:
-        assert flow.q.job(job['id'])['wait_reason']=='human'
-        assert not record.get('pending_answers')
-    else:
-        assert flow.q.job(job['id'])['wait_reason']=='answer_ready'
-        assert record['pending_answers'][0]['source']==source
-        # Final release reuses exact order evidence but still rereads native source/anchor.
-        monkeypatch.setitem(flow.m,'monitor_native',native)
-        flow.results.update(claude=domain(),codex=domain());flow.drain()
-        assert flow.q.mr(11,82)['hold'] is None
-        assert flow.q.mr(11,82)['hold_history'][0]['answer']==source
-    assert 2 in calls
 
 
 def test_completed_chat_is_not_read_for_new_messages(flow,monkeypatch):
@@ -497,63 +274,3 @@ def test_completed_chat_is_not_read_for_new_messages(flow,monkeypatch):
     monkeypatch.setitem(flow.m,'monitor_native',forbidden)
     before=flow.q.jobs();flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
     assert flow.q.jobs()==before and flow.sends==[]
-
-
-def test_answer_appended_after_cursor_stalls_is_found_on_fresh_head(flow,monkeypatch):
-    flow.results.update(claude=RuntimeError('terminal'),codex=domain(outcome='question',question='Qual regra considerar?'))
-    job=enqueue(flow);flow.drain();hold=flow.q.mr(11,82)['hold']
-    historical_hold(flow)
-    native=flow.m['monitor_native'];calls=[]
-    def paged(c,method,params,**kw):
-        if method=='thread/turns/list':
-            calls.append(params.get('cursor'))
-            if params.get('cursor'):raise flow.m['MonitorCycleYield']('permanently slow old page')
-            return {'data':flow.turns[hold['session']],'nextCursor':'older'}
-        return native(c,method,params,**kw)
-    monkeypatch.setitem(flow.m,'monitor_native',paged)
-    try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-    except flow.m['MonitorCycleYield']:pass
-    assert calls==[None,'older']
-    source=human_turn(flow,'considere a regra atual e continue')
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':compact(answer)})
-    try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-    except flow.m['MonitorCycleYield']:pass
-    assert flow.q.job(job['id'])['wait_reason']=='answer_ready'
-    assert flow.q.mr(11,82)['pending_answers'][0]['source']==source
-    assert flow.q.mr(11,82)['hold']==hold and flow.sends==[]
-
-
-def test_slow_recent_source_does_not_starve_saved_answer_in_history(flow,monkeypatch):
-    flow.results.update(claude=RuntimeError('terminal'),codex=domain(outcome='question',question='Qual regra considerar?'))
-    job=enqueue(flow);flow.drain();hold=flow.q.mr(11,82)['hold']
-    historical_hold(flow)
-    source=human_turn(flow,'considere a regra atual e continue')
-    answer=domain(assessment=assessment(source['texts'][0],kind='answer',anchor=hold['anchor']))
-    answer['assessment']['scope']={'effects':['finding'],'discussions':[]}
-    flow.items[source['turn_id']].append({'type':'agentMessage','id':'answer-final','phase':'final_answer','text':compact(answer)})
-    native=flow.m['monitor_native'];initial=[True];reads=[];poison=[None]
-    question=next(t for t in flow.turns[hold['session']] if t['id']==hold['turn_id'])
-    user=next(t for t in flow.turns[hold['session']] if t['id']==source['turn_id'])
-    def paged(c,method,params,**kw):
-        if method=='thread/turns/list':
-            if initial[0]:
-                if reads:raise flow.m['MonitorCycleYield']('initial interrupted order proof')
-                reads.append(None);return {'data':[user],'nextCursor':'older'}
-            if params.get('cursor'):return {'data':[user,question],'nextCursor':None}
-            return {'data':[flow.turns[hold['session']][0]],'nextCursor':'older'}
-        if method=='thread/items/list' and params['turnId']==poison[0]:
-            raise flow.m['MonitorCycleYield']('permanently slow recent source')
-        return native(c,method,params,**kw)
-    monkeypatch.setitem(flow.m,'monitor_native',paged)
-    try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-    except flow.m['MonitorCycleYield']:pass
-    initial[0]=False;poison[0]=human_turn(flow,'outro pedido recente')['turn_id']
-    for _ in range(4):
-        try:flow.m['mq_intake'](flow.config,flow.q,flow.q.mr(11,82))
-        except flow.m['MonitorCycleYield']:pass
-        if flow.q.job(job['id'])['wait_reason']=='answer_ready':break
-    assert flow.q.job(job['id'])['wait_reason']=='answer_ready'
-    assert flow.q.mr(11,82)['pending_answers'][0]['source']==source
-    assert flow.q.mr(11,82)['hold']==hold and flow.sends==[]

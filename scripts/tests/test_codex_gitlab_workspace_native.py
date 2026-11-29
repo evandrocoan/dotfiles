@@ -279,10 +279,11 @@ def test_native_codex_project_cold_resume_and_edit(native_workspace):
         thread=created['thread'];identifier=thread['id']
         assert thread['projectId']==project['id']
         assert m['monitor_thread_source_roots'](c,thread)==c['_workspace']['roots']
-        visible=m['mq_render_input_v4']({'stage':str(uuid.uuid4()),'kind':'code',
+        visible=m['mq_render_input']({'stage':str(uuid.uuid4()),'kind':'code',
             'url':'https://gitlab.example.test/team/repo/-/merge_requests/82','head':'a'*40,
             'workspace':c['_workspace'],'model_selection':{'model':'gpt-6.1-sol','effort':'xhigh'},
             'original_source':{'origin':'automatic'},'prior_reviewers':[],
+            'scratch_path':str(roots[0]),'round_context':{'events':[]},
             'code_review_scope':{'mode':'incremental','reason':'eligible','baseline':'b'*40,'head':'a'*40,
                 'basis':{'target_project_id':11,'target_branch':'main','base_sha':'c'*40,'start_sha':'d'*40}}})
         native.turn(identifier,m['mq_codex_permissions'](c),visible)
@@ -555,7 +556,7 @@ def test_native_claude_finite_service_consumer_and_cold_resume(flow,module,tmp_p
         native_records=m['mq_claude_records'](f.config,stage['session'])
         user=next(r for r in native_records if r['type']=='user')
         assert user['message']['content']==request
-        assert saved['stages'][index]['input_format']=='message-v5'
+        assert saved['stages'][index]['input_format']=='current'
         assert saved['stages'][index]['input_context']['code_review_scope']['baseline']=='d'*40
         assert json.dumps(request)[1:-1] in json.dumps(server.requests[0])
         assert saved['stages'][index]['result']['question']=='Which fixture rule should be used?'

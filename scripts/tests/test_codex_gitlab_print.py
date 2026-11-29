@@ -29,27 +29,6 @@ def test_claude_reobservation_keeps_version_saved_at_launch(flow,monkeypatch):
     assert f.launched==['claude']
 
 
-@pytest.mark.parametrize('has_registered_version',[True,False])
-def test_claude_reobservation_preserves_legacy_version_record(flow,monkeypatch,has_registered_version):
-    f=flow;job=enqueue(f)
-    with monkeypatch.context() as previous_release:
-        previous_release.setitem(f.m,'MQ_INSTRUCTIONS_VERSION',13)
-        assert f.step()
-    saved=f.q.job(job['id']);stage=saved['stages'][0];session=stage['session']
-    record=f.q.mr(11,82)
-    versions={session:13} if has_registered_version else {}
-    with f.q.atomic():
-        del stage['instructions_version']
-        record['instruction_versions']=versions.copy()
-        f.q.put_mr(record)
-        f.q.save(saved)
-
-    monkeypatch.setitem(f.m,'MQ_INSTRUCTIONS_VERSION',14)
-    assert f.step()
-
-    assert f.q.job(job['id'])['stages'][0]['state']=='succeeded'
-    assert f.q.mr(11,82)['instruction_versions']==versions
-    assert f.launched==['claude']
 
 
 @pytest.mark.parametrize('reviewer',['claude','codex'])
@@ -267,16 +246,6 @@ def test_archived_round_scratch_survives_reset_and_is_cleaned(flow,monkeypatch):
     assert f.q.job(job['id'])['rounds'][0]['stages'][0]['scratch']['state']=='removed'
 
 
-def test_retired_unissued_preparation_keeps_visible_cleanup_obligation(flow):
-    f=flow;job=enqueue(f);job=f.q.reserve({11});f.m['mq_workspace'](f.config,f.q,job)
-    stage=f.q.stage_start(job,'claude','')
-    f.m['mq_allocate_scratch'](f.q,job,stage);path=Path(stage['scratch']['path'])
-    f.q.retire_preparation(job,stage)
-    assert f.m['mq_job_status'](f.q.job(job['id']),f.config)['retired_preparations'][0]['scratch']['state']=='ready'
-    f.m['mq_cleanup_scratch'](f.config,f.q)
-    assert not path.exists()
-    assert f.q.job(job['id'])['retired_preparations'][0]['scratch']['state']=='removed'
-    assert f.launched==[]
 
 
 @pytest.mark.parametrize('reviewer',['claude','codex'])
@@ -318,29 +287,6 @@ def test_settled_codex_scratch_does_not_require_a_loaded_conversation(flow,monke
     assert f.q.job(job['id'])['stages'][0]['scratch']['state']=='removed'
 
 
-@pytest.mark.parametrize('mismatch',[False,True])
-def test_legacy_failed_codex_cleanup_authenticates_the_original_turn(flow,monkeypatch,mismatch):
-    f=flow;job=enqueue(f)
-    with f.q.atomic():job['reviewers']=['codex'];f.q.save(job)
-    f.step();f.step()
-    saved=f.q.job(job['id']);stage=saved['stages'][0];path=Path(stage['scratch']['path'])
-    stage.update(state='failed',result=None,error={'message':'legacy failure'})
-    stage['scratch'].pop('native_terminal')
-    with f.q.atomic():f.q.save(saved)
-    original=f.m['monitor_native']
-    def native(c,method,params,**kwargs):
-        assert method in {'thread/turns/list','thread/items/list'}
-        value=copy.deepcopy(original(c,method,params,**kwargs))
-        if method=='thread/items/list' and mismatch:
-            user=next(row['item'] for row in value['data'] if row['item']['type']=='userMessage')
-            user['content'][0]['text']='different input'
-        return value
-    monkeypatch.setitem(f.m,'monitor_native',native)
-    f.m['mq_cleanup_scratch'](f.config,f.q)
-    scratch=f.q.job(job['id'])['stages'][0]['scratch']
-    assert path.exists()==mismatch
-    assert scratch['state']==('pending' if mismatch else 'removed')
-    assert ('native_terminal' in scratch)==(not mismatch)
 
 
 @pytest.mark.parametrize('status',['completed','failed'])
@@ -603,29 +549,6 @@ def save_records(path,values):
     path.write_text(''.join(json.dumps(v)+'\n' for v in values))
 
 
-def test_print_completion_does_not_use_tool_ancestry_or_background_inventory(flow,monkeypatch):
-    f=flow;job,stage=launch(f)
-    ancestry=f.m['mq_claude_final']
-    def forbidden(*args,**kwargs):
-        if 'tool_results' in kwargs:return ancestry(*args,**kwargs)
-        raise AssertionError('retired completion authority')
-    monkeypatch.setitem(f.m,'mq_claude_final',forbidden)
-    monkeypatch.setitem(f.m,'mq_claude_agents',forbidden)
-    f.drain()
-    saved=f.q.job(job['id'])
-    assert saved['state']=='completed'
-    assert [s['state'] for s in saved['stages']]==['succeeded','succeeded']
-    assert f.launched==['claude','codex']
-    assert f.q.mr(11,82)['reviewed_head']=='a'*40
-    command=next(c for c in f.service.commands if c[0]=='systemd-run')
-    assert '--property=KillMode=control-group' in command
-    assert '--expand-environment=no' in command
-    assert not any(c[0]=='systemctl' and 'restart' in c for c in f.service.commands)
-    assert '--remote-control' not in command and '--bg' not in command
-    status=f.m['mq_job_status'](saved,f.config)['stages'][0]
-    assert stage['session'] in status['resume_command']
-    assert 'remote_url' not in status
-    assert status['result']==domain()
 
 
 @pytest.mark.parametrize('state,populated',[('deactivating',False),('inactive',True),('failed',True)])

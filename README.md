@@ -718,7 +718,10 @@ context as needed, investigates and tests, and publishes findings during its rev
 the existing ordinary GitLab MCP. It finishes with a readable summary, without a final JSON review
 report. The next reviewer
 reads the actual discussions and earlier summary: separate defects on the same line can have
-separate threads; the model decides whether a concern duplicates or supplements an existing one.
+separate threads. Another reproduction of the same defect, impact and correction stays in the
+native summary. Useful new impact or safe-fix guidance remains eligible in an open thread.
+Closed concerns, including those closed without explanation, stay resolved or will not fix;
+reviewers do not reopen or recreate them. Closure alone does not prove the code was fixed.
 All failures remain visible; an entirely failed round waits for the configured interval before
 retrying. Execution recovery preserves completed stages and workspace; already published comments remain in GitLab.
 An omitted GitLab diff does not block dispatch. The model investigates local Git at the MR's exact
@@ -809,9 +812,9 @@ execution is interrupted and observed before the next reviewer starts. Existing 
 `project_id`/`project_path` settings are also accepted instead of `projects`. Both forms share the
 same FIFO, keyed by repository ID plus MR IID. New jobs snapshot their reviewer order.
 
-`history_limit` defaults to 2,000 rows **per group**, independently for jobs, effect receipts, MR
+`history_limit` defaults to 2,000 rows **per group**, independently for jobs, MR
 records, metadata, and compact retired-job identity markers. Lowering it takes effect on the next
-successful tick. Active work, retries, holds, unread notices, uncertain effects, operator-restart
+successful tick. Active work, retries, holds, unread notices, operator-restart
 receipts, and identities still needed by recognized chats stay in place, so a protected group can
 exceed the limit. Closed/merged MRs require a validated state read before retirement; a project
 removed from configuration can be retired only after its remaining work and receipt dependencies
@@ -976,27 +979,41 @@ The existing native/layer/consumer checks remain, and fresh observations detect 
 A failed post-write confirmation requires inspection of the reported backup and target; the operator
 does not automatically roll back.
 
-Fresh work uses a separate private queue, by default under
-`~/.local/state/codex-session-stats-queue/queue.sqlite3`. Predecessor databases and chats are never
-imported, changed or read for new human requests. New Codex chats are created lazily per MR in the
-configured project. Folder or shared-instruction changes use a fresh Codex chat, preserving
-earlier consumer chats as answer surfaces without updating their loaded instructions. Claude
-runs a finite CLI command for each stage and saves its native session. There is no web
-accompaniment or process kept alive for an idle chat. The installed Linux app does not import
-these automated sessions; use the CLI. `status` shows the result/question, session ID and a
-copyable `resume_command` that opens the original directory and native home. Answer there normally;
-earlier sessions owned by this consumer remain valid answer surfaces.
-The first inventory reviews the current head of each open MR and reads existing public concerns.
+The active generation uses a private queue under
+`~/.local/state/codex-session-stats-queue/`, selected by `active-generation.json`. Runtime, shared
+review-rule or configured model/effort changes require an explicit fresh activation. Each activation
+creates a new queue identity, including when returning to a previous model. Old queues, automatic
+questions and uncertain publications are abandoned; their files and native chats stay as evidence
+outside monitor readers. There is no compatibility, migration or old-task resumption. Public GitLab
+comments remain. A fresh review can duplicate a publication from the abandoned generation.
 
-Before switching from the predecessor, let its native reviews finish, then stop its timer/service.
-Then initialize the fresh queue and check access without sending a review or public comment:
+For an update, stop the timer and consumer first. Using the still-installed previous runtime,
+authenticate every owned unfinished native execution and let it finish or interrupt only that exact
+execution. For Claude, confirm the registered unit/invocation/cgroup and its exit recorder have
+ended; an inactive consumer alone is insufficient. Preserve unrelated manual chats and the shared
+native server. Apply model/configuration changes and replace the validated CLI and shared skill only after that
+exclusion.
+Then create the new active generation and check it before enabling the timer:
 
 ```bash
 systemctl --user stop codex-gitlab-monitor.timer codex-gitlab-monitor.service
-codex-session-stats monitor-gitlab initialize
+# Exclude the previous runtime's exact owned native execution before replacing its files.
+codex-session-stats monitor-gitlab activate
 codex-session-stats monitor-gitlab preflight --check-only
 codex-session-stats monitor-gitlab status
 ```
+
+Use `initialize` instead of `activate` for a first installation; repeated initialization preserves
+the current generation. A fingerprint mismatch prevents old queue access and dispatch and appears
+in `status`; it does not prevent launcher diagnostics. Locks and health stay in the stable parent
+directory. Do not select an old database to roll back: activate another fresh generation.
+
+Codex chats are created lazily per MR in the configured project. Folder changes within the current
+generation also create fresh chats while preserving current hold contexts. Claude saves a finite
+native CLI session per stage; no idle process or browser accompaniment remains. `status` includes
+its session and a copyable `resume_command`. Only current-generation automatic holds are observed.
+Manual work in other chats is independent. Initial inventory reviews current open heads and reads
+existing discussions without claiming earlier code coverage.
 
 Install the oneshot service and its 15-minute timer. When updating a continuous installation,
 first stop the timer and disable the old service's login startup without stopping its process:
@@ -1033,8 +1050,7 @@ for the same MR can share a review round.
 
 After all configured reviewers run, only reviewers that failed return to the end of the same
 queue, waiting at least the configured interval before another attempt. Successful reviewers do
-not repeat. This also covers earlier partial successes in the current queue; questions and
-unconfirmed publications keep their existing holds. Model and effort are already selected by
+not repeat. This also covers earlier partial successes in the current queue; current automatic questions keep their existing holds. Model and effort are already selected by
 the monitor configuration, without an additional model-choice question in each review. New stages
 show the complete review request in the native chat, including the MR link, reason and workspace.
 The queue retains that same message for recovery; reviewers do not need to open an input JSON file.
@@ -1047,9 +1063,7 @@ next cycle instead of recording a failed reviewer. Preflight checks Claude login
 systemd manager. The standard Claude home uses its normal native preferences; an explicitly
 configured custom home keeps its separate preferences. Each Claude service has a runtime limit
 and stops its descendants on failure or timeout. The next cycle confirms termination before
-starting Codex; missing or ambiguous execution evidence retains the occupied slot. Existing
-issued background reviews finish through their original reader, without restarting or migrating
-them. The private `executions` directory beside the queue retains stdout, stderr and completion
+starting Codex; missing or ambiguous execution evidence retains the occupied slot. The private `executions` directory beside the queue retains stdout, stderr and completion
 evidence; status includes the exact service unit for `systemctl --user status UNIT` diagnostics.
 
 Use newly created MR chats normally for human requests, including after completion. The agent
@@ -1062,28 +1076,19 @@ and advances the remaining automatic reviewers. An unrelated reply or interrupte
 question open. Failed resumed reviews receive the normal selective retry. Manual maintenance does
 not become a code-review checkpoint; its real GitLab activity may still trigger an automatic pass.
 
-This applies to newly prepared chats. Loaded older chats keep their original instructions/history;
-existing held questions retain their original answer path. No migration or database recreation is
-needed. Missing historical assessments remain pending; the monitor does not create a classifier
-to repair them. New automatic work uses fresh chats when the instruction version changes.
-New launches use fresh instructions and normal GitLab tools. The readable final summary ends with
-`Estado da revisão: concluída`, `Estado da revisão: não concluída`, or
+Current reviews end with `Estado da revisão: concluída`, `Estado da revisão: não concluída`, or
 `Estado da revisão: aguardando resposta`; code completion also states `Commit revisado:` and the
-actual full SHA. A new automatic question saves its current discussion scope before becoming a
-hold. A failed snapshot waits for recovery on that MR. Existing issued reviews are collected
-through their original native reader; old proposals are not replayed as publications. Existing
-chats and human questions remain valid original sources, without editing their loaded instructions.
+actual full SHA. A question saves current discussion scope before becoming a hold; a failed scope
+read blocks that MR until recovery. Only the current frozen message and authenticated native final
+are accepted. Tasks show their actual contributing events and available discussion changes;
+missing deltas are explicit and complete current threads remain required.
 
-Diagnostics and recovery by authenticated read-back:
-
-`recover` reads GitLab and updates local effect receipts and retry state when it confirms delivery.
-The other commands below only inspect queue state or GitLab data.
+Read-only diagnostics:
 
 ```bash
 codex-session-stats monitor-gitlab status
 codex-session-stats monitor-gitlab instructions
 codex-session-stats monitor-gitlab snapshot --project 123 --mr 82
-codex-session-stats monitor-gitlab recover --job JOB_UUID
 journalctl --user -u codex-gitlab-monitor.service -n 100 --no-pager
 ```
 
@@ -1097,7 +1102,7 @@ codex-session-stats monitor-gitlab restart-review JOB_UUID --stage STAGE_UUID --
 This archives the old round/question and moves the same admitted work to the queue tail. Every
 configured reviewer runs again with new chats; history, confirmed publications and checkpoints
 remain intact. The command checks native termination, pending answers, the current open MR/head
-and active effects; it refuses uncertain execution or unresolved active public effects. It does not
+and original source identity; it refuses unknown execution. It does not
 dispatch a review. Repeating the same
 command returns the original result. Late answers to the retired question remain read-only;
 old chats produce no new monitor jobs. Other holds are unaffected.
@@ -1110,18 +1115,16 @@ codex-session-stats monitor-gitlab restart-mr JOB_UUID --reason "Abandon prior w
 ```
 
 This retires the captured pending automatic work for that MR and moves one full review of its
-current commit to the FIFO tail. Existing GitLab comments remain; an unresolved old send remains
-historically unknown and the new review may duplicate it. Repeating with the same original job and
+current commit to the FIFO tail. Existing GitLab comments remain; the native reviewer reads them
+before publishing. Repeating with the same original job and
 reason returns the prior result without absorbing later arrivals. Independent human requests,
 pending human answers, active or unknown native execution, and closed or merged MRs block the
-operation. Status exposes the representative, retired jobs, current head, reason and historical
-effect dispositions. The reset itself sends no review comments and gives no completed-review credit.
+operation. Status exposes the representative, retired jobs, current head, reason. The reset itself sends no review comments and gives no completed-review credit.
 
-`recover` only confirms a historical journaled effect by authenticated read-back; it never resends
-an unconfirmed operation. New direct sends have no such journal and are checked by the reviewer.
-To stop supervision, stop both service and timer; do
-not delete queue/history files to clear an uncertainty. The
-[architecture record](architecture/gitlab-monitor-simple-queue.md) defines these boundaries.
+Uncertain direct sends are checked by the native reviewer through GitLab reads. To stop
+supervision, stop both service and timer. Do not erase evidence to manufacture termination or
+review credit. The [architecture record](architecture/gitlab-monitor-simple-queue.md) defines the
+current-generation boundaries and deliberate abandonment on update.
 
 #### Desktop alerts for monitor failures
 
@@ -1131,7 +1134,7 @@ every two minutes, using the existing system Python, systemd and `notify-send`. 
 the Codex app to deliver an alert and never changes jobs, retries, native execution or GitLab data.
 
 It warns about failed shared-app access, terminal reviewer failures, unresolved overdue execution,
-blocked historical-effect recovery, repeated read failures, a stopped timer, a failed service, or
+repeated read failures, a stopped timer, a failed service, or
 missing recent cycles. Repeated network/read failures require observations in distinct cycles;
 explicit authentication/permission failures can alert immediately. A caught internal error is
 observable even when the cycle's process exits successfully. Old stored diagnostics alone do not

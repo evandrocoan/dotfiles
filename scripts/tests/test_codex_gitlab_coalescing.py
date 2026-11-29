@@ -67,32 +67,6 @@ def test_discussion_at_new_head_does_not_invent_code_provenance(queue):
     assert queue.mr(11,82)['reviewed_head'] is None
 
 
-@pytest.mark.parametrize('barrier',['human','policy','prepared','history','hold','effect','retry'])
-def test_same_mr_boundaries_preserve_independent_work(queue,barrier):
-    first=automatic(queue,'first')
-    if barrier=='human':
-        middle=queue.enqueue(11,82,source_key='human',kind='human',head='a'*40,
-            source={'origin':'human','texts':['reply to this thread']},context={})
-    elif barrier=='policy':middle=automatic(queue,'different-policy',reviewers=['codex'])
-    else:
-        active=queue.reserve({11});queue.finish(active,'setup separates the first segment')
-        middle=automatic(queue,'protected')
-        with queue.atomic():
-            if barrier=='prepared':middle['prepared']={'outcome':'complete'}
-            if barrier=='history':middle['rounds']=[{'stages':[]}]
-            if barrier=='retry':middle.update(wait_reason='retry',retry_at=9999999999)
-            if barrier=='hold':
-                record=queue.mr(11,82);record['hold']={'job_id':middle['id'],'question':'original'};queue.put_mr(record)
-            if barrier=='effect':queue.put_effect({'key':'fixture-effect','job_id':middle['id'],
-                'repository_id':11,'iid':82,'head':'a'*40,'body':'fixture','kind':'reply',
-                'target_discussion':'d','position':None,'state':'sending'})
-            queue.save(middle)
-    before=copy.deepcopy(queue.job(middle['id']))
-    last=automatic(queue,'after-boundary')
-    assert queue.job(middle['id'])==before
-    assert queue.job(last['id'])['state']=='pending'
-    assert not queue.job(last['id']).get('coalesced_into')
-    assert not queue.job(first['id']).get('coalesced_jobs')
 
 
 def test_repository_identity_is_part_of_group_key(queue):
@@ -143,7 +117,7 @@ def test_failed_coalescing_transaction_leaves_original_queue_intact(queue,monkey
     monkeypatch.setattr(queue,'save',interrupted)
     with pytest.raises(InterruptedError,match='injected before administrative write'):
         automatic(queue,'second',kind='discussion')
-    assert queue.jobs()==before and queue.effects()==[]
+    assert queue.jobs()==before and not queue.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall()
 
 
 @pytest.mark.parametrize('first_operation',['enqueue','reserve'])
@@ -276,28 +250,8 @@ def test_restart_keeps_grouped_input_and_publishes_once(flow):
         for _ in range(12):
             if not flow.step(reopened):break
         assert reopened.job(first['id'])['outcome']=='reviewed'
-        assert reopened.effects()==[] and reopened.mr(11,82)['own_outputs']
+        assert not reopened.db.execute("SELECT name FROM sqlite_master WHERE name='effects'").fetchall() and reopened.mr(11,82)['own_outputs']
         assert not flow.step(reopened)
     finally:reopened.close()
     assert flow.q.job(first['id'])['stages'][0]['input']==before and flow.launched==['claude','codex']
     assert len(flow.sends)==1
-
-
-def test_flattened_prior_group_keeps_code_provenance_after_barrier_finishes(queue):
-    first=automatic(queue,'old-discussion',kind='discussion')
-    barrier=queue.enqueue(11,82,source_key='explanation',kind='intake',head='a'*40,
-        source={'origin':'human','texts':['explain this']},context={})
-    code=automatic(queue,'new-code',head='b'*40)
-    tail=automatic(queue,'new-comments',kind='discussion',head='b'*40)
-    with queue.atomic():
-        record=queue.mr(11,82);record['hold']={'job_id':'original-held-work','question':'original question'}
-        queue.put_mr(record)
-    active=queue.reserve({11});assert active['id']==barrier['id']
-    queue.finish(active,'fixture read-only explanation')
-    assert queue.reserve({11}) is None
-    grouped=queue.job(first['id'])
-    assert grouped['coalesced_jobs']==[code['id'],tail['id']]
-    assert (grouped['kind'],grouped['head'],grouped['target_event'])==('code','b'*40,code['id'])
-    assert queue.job(code['id'])['coalesced_into']==first['id']
-    assert queue.job(tail['id'])['coalesced_into']==first['id']
-    assert queue.mr(11,82)['hold']==record['hold'] and queue.mr(11,82)['reviewed_head'] is None

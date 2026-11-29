@@ -57,12 +57,6 @@ def test_partial_success_never_credits_peer_and_next_round_uses_different_baseli
     assert all(scope(s)['head']=='e'*40 for s in stages.values())
 
 
-def test_old_v3_fixture_keeps_exact_reader_and_digest(flow):
-    f=flow
-    stage=json.loads((Path(__file__).parent/'fixtures/gitlab-message-v3.json').read_text())
-    assert f.m['mq_input_context'](f.q,stage)==stage['input_context']
-    changed=copy.deepcopy(stage);changed['input_context']['head']='f'*40
-    with pytest.raises(RuntimeError,match='immutable reviewer input'):f.m['mq_verify_input'](f.q,changed)
 
 
 @pytest.mark.parametrize('field',['target_project_id','target_branch','base_sha','start_sha','head_sha'])
@@ -184,24 +178,6 @@ def test_operator_restart_forces_full_scope_through_failed_reviewer_retry(flow,m
     assert scope(done['stages'][-1])['mode']=='complete'
 
 
-def test_aggregate_only_and_legacy_stage_do_not_supply_individual_coverage(flow):
-    f=flow;setup_basis(f)
-    record=f.q.mr(11,82);record['reviewed_head']='a'*40
-    with f.q.atomic():f.q.put_mr(record)
-    job=admit(f,'d'*40,'legacy',reviewers=['codex']);assert f.step()
-    saved=f.q.job(job['id']);stage=saved['stages'][0]
-    assert scope(stage)['mode']=='complete' and scope(stage)['baseline'] is None
-    data=copy.deepcopy(stage['input_context']);data.pop('code_review_scope')
-    with f.q.atomic():
-        stage.update(input=f.m['mq_render_input'](data),input_context=data,input_format='message-v3',
-                     input_digest=f.m['monitor_digest'](data))
-        f.q.save(saved)
-    # Keep the fixture native input consistent with the historical saved stage.
-    f.items[stage['turn_id']][0]['content'][0]['text']=stage['input']
-    f.drain()
-    assert f.q.job(job['id'])['outcome']=='reviewed'
-    assert f.q.mr(11,82)['reviewed_head']=='d'*40
-    assert not f.q.mr(11,82).get('reviewed_code_by_reviewer')
 
 
 def test_discussion_work_never_advances_individual_coverage(flow):

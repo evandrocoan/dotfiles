@@ -163,7 +163,7 @@ def test_optional_budget_exhaustion_preserves_native_completion_and_timeout(flow
     if timeout:
         f.turns[stage['session']][0]['status']='inProgress'
         f.m['mq_update_stage'](f.q,job,stage['id'],review_deadline=1)
-        monkeypatch.setitem(f.m,'mq_cancel_stage',lambda c,s:True) # exact native stop boundary
+        monkeypatch.setitem(f.m,'mq_cancel_stage',lambda c,s:{'terminal':True}) # exact native stop boundary
     clock=[time.monotonic()]
     monkeypatch.setattr(time,'monotonic',lambda:clock[0])
     def slow(c,*a):
@@ -240,7 +240,7 @@ def test_optional_timeout_never_releases_unknown_native_execution(flow,monkeypat
     f=flow;job,stage=launched(f)
     f.turns[stage['session']][0]['status']='inProgress'
     f.m['mq_update_stage'](f.q,job,stage['id'],review_deadline=1)
-    monkeypatch.setitem(f.m,'mq_cancel_stage',lambda *a:False)
+    monkeypatch.setitem(f.m,'mq_cancel_stage',lambda *a:None)
     monkeypatch.setitem(f.m,'mq_inventory',lambda *a:True)
     monkeypatch.setitem(f.m,'mq_intake',lambda *a:None)
     def broken(*a):raise RuntimeError('optional source failure')

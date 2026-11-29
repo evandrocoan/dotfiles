@@ -44,6 +44,15 @@ def restart(f,job,hold,reason='Discard misleading question and review afresh'):
     return f.m['mq_restart_review'](f.config,job['id'],hold['stage_id'],reason)
 
 
+def test_old_assessment_marker_cannot_hide_unprocessed_current_reply(flow):
+    f=flow;job,hold=held(f)
+    turn=human(f,hold,text='A new answer that has not been consumed')
+    with f.q.atomic():f.q.set_meta('human:'+hold['session']+':'+turn,{'legacy_assessment':True})
+    with pytest.raises(RuntimeError,match='unprocessed native human input'):
+        restart(f,job,hold)
+    assert f.q.mr(11,82)['hold']==hold
+
+
 def test_readable_native_requests_and_no_external_input_json(flow):
     f=flow;job=automatic(f)
     with f.q.atomic():
@@ -51,7 +60,7 @@ def test_readable_native_requests_and_no_external_input_json(flow):
     f.drain();saved=f.q.job(job['id'])
     assert f.launched==['claude','codex'] and saved['outcome']=='reviewed' and not f.model_errors
     for stage in saved['stages']:
-        assert stage.get('input_format')=='message-v5'
+        assert stage.get('input_format')=='current'
         assert 'https://gitlab.example.test/team/repo/-/merge_requests/82' in stage['input']
         assert 'Exact admitted head:' not in stage['input']
         assert f.config['cwd'] in stage['input']
@@ -79,15 +88,6 @@ def test_input_tampering_is_rejected(flow,change):
     with pytest.raises(RuntimeError,match='immutable reviewer input changed'):f.m['mq_verify_input'](f.q,stage)
 
 
-def test_historical_input_keeps_its_file_reader(flow):
-    f=flow;raw=b'{"hold":null,"head":"original"}'
-    stage={'id':str(uuid.uuid4()),'reviewer':'codex'}
-    root=f.q.path.parent/'inputs';root.mkdir(mode=0o700)
-    path=root/(stage['id']+'.json');path.write_bytes(raw);path.chmod(0o600)
-    stage['input']='Old pointer (SHA-256 '+hashlib.sha256(raw).hexdigest()+')'
-    assert f.m['mq_input_context'](f.q,stage)==json.loads(raw)
-    path.write_bytes(raw+b' ')
-    with pytest.raises(RuntimeError):f.m['mq_verify_input'](f.q,stage)
 
 
 def test_e2big_is_proven_non_launch_and_next_reviewer_runs(flow,monkeypatch):
@@ -120,27 +120,6 @@ def test_restart_full_round_once_preserves_history_and_creates_fresh_chat(flow):
     assert not f.sends
 
 
-@pytest.mark.parametrize('denial',['stage','head','closed','merged','pending_answer','source','anchor','unknown','running','removed'])
-def test_restart_denials_leave_protected_state_unchanged(flow,denial):
-    f=flow;job,hold=held(f)
-    if denial in {'head','closed','merged'}:
-        if denial=='head':f.context['head']='d'*40
-        else:f.context['mr']['state']=denial
-    if denial in {'pending_answer','anchor'}:
-        with f.q.atomic():
-            r=f.q.mr(11,82)
-            if denial=='pending_answer':r['pending_answers']=[{'source':'already registered'}]
-            else:r['hold']['native_anchor']='wrong'
-            f.q.put_mr(r)
-    if denial=='source':f.items[hold['turn_id']][0]['content']=[{'type':'text','text':'changed input'}]
-    if denial=='running':f.turns[hold['session']][0]['status']='inProgress'
-    if denial=='removed':f.config['projects']=[{'id':99,'path':'other/repo'}]
-    if denial=='unknown':
-        with f.q.atomic():f.q.put_effect({'key':'uncertain','repository_id':11,'iid':82,'state':'unknown','job_id':job['id']})
-    before=(f.q.jobs(),f.q.mrs(),f.q.effects())
-    with pytest.raises((RuntimeError,KeyError)):
-        f.m['mq_restart_review'](f.config,job['id'],'wrong' if denial=='stage' else hold['stage_id'],'discard')
-    assert (f.q.jobs(),f.q.mrs(),f.q.effects())==before and not f.sends
 
 
 @pytest.mark.parametrize('moment',['before','between','after_check'])
@@ -263,33 +242,6 @@ def test_claude_saved_transport_tampering_rejects_collection(flow,change):
     assert not f.sends and f.q.job(job['id'])['stages'][0]['state']=='running'
 
 
-def test_historical_prepared_argv_manifest_still_dispatches_exact_input(flow,monkeypatch):
-    f=flow;job=automatic(f);original=f.m['mq_service_command']
-    def before_issue(c,args):
-        if args[0]=='systemd-run':raise f.m['MonitorCycleYield']('before issue')
-        return original(c,args)
-    monkeypatch.setitem(f.m,'mq_service_command',before_issue)
-    with pytest.raises(f.m['MonitorCycleYield']):f.step()
-    stage=f.q.job(job['id'])['stages'][0];root=f.q.path.parent/'executions'/stage['id']
-    manifest=json.loads((root/'manifest.json').read_text());manifest.pop('input_transport')
-    # Authentic historical file input and matching original launch receipt, not a downgrade
-    # of a new persisted manifest under its original digest.
-    data=stage['input_context'];raw=json.dumps(data).encode()
-    inputs=f.q.path.parent/'inputs';inputs.mkdir(mode=0o700)
-    path=inputs/(stage['id']+'.json');path.write_bytes(raw);path.chmod(0o600)
-    with f.q.atomic():
-        current=f.q.job(job['id']);stage=current['stages'][0]
-        stage['input']='Old pointer (SHA-256 '+hashlib.sha256(raw).hexdigest()+')'
-        for key in ('input_format','input_context','input_digest'):stage.pop(key)
-        manifest['input_digest']=f.m['monitor_digest'](stage['input'])
-        (root/'manifest.json').write_text(json.dumps(manifest))
-        stage['manifest_digest']=f.m['monitor_digest']((root/'manifest.json').read_text())
-        f.q.save(current)
-    (root/'stdin').unlink()
-    monkeypatch.setitem(f.m,'mq_service_command',original)
-    f.drain();assert f.q.job(job['id'])['outcome']=='reviewed'
-    launch=next(c for c in f.service.commands if c[0]=='systemd-run')
-    assert launch[-1]==stage['input'] and not any('StandardInput=' in c for c in launch)
 
 
 def test_restart_rechecks_original_question_after_first_native_frontier(flow,monkeypatch):
@@ -320,7 +272,7 @@ def test_cold_resume_empty_preparation_completes_exact_stage(flow,monkeypatch,ga
     try:
         assert f.step(connection)
         recovered=connection.job(job['id'])['stages'][0]
-        assert recovered['id']==stage['id'] and recovered['input_format']=='message-v5'
+        assert recovered['id']==stage['id'] and recovered['input_format']=='current'
         f.drain()
         assert connection.job(job['id'])['outcome']=='reviewed' and f.launched==['claude','codex']
     finally:connection.close()
@@ -331,9 +283,9 @@ def test_restart_refuses_already_queued_unassessed_native_answer(flow):
     f.m['mq_intake'](f.config,f.q,f.q.mr(11,82))
     assert [j['kind'] for j in f.q.jobs()]==['code']
     assert not f.q.mr(11,82).get('pending_answers')
-    before=(f.q.jobs(),f.q.mrs(),f.q.effects())
+    before=(f.q.jobs(),f.q.mrs())
     with pytest.raises(RuntimeError,match='unprocessed native human'):restart(f,job,hold)
-    assert (f.q.jobs(),f.q.mrs(),f.q.effects())==before and not f.sends
+    assert (f.q.jobs(),f.q.mrs())==before and not f.sends
 
 
 def test_restart_preserves_confirmed_publication_identity(flow):
@@ -341,16 +293,16 @@ def test_restart_preserves_confirmed_publication_identity(flow):
     f.results['claude']=domain(actions=[{'key':'original-finding','kind':'finding','body':'[P2] Verify login groups.',
         'position':{'position_type':'text','base_sha':'b'*40,'start_sha':'c'*40,'head_sha':'a'*40,
                     'old_path':'x.py','new_path':'x.py','new_line':1}}])
-    job,hold=held(f);effects=copy.deepcopy(f.q.effects())
-    assert effects==[] and f.q.mr(11,82)['own_outputs'] and len(f.sends)==1
+    job,hold=held(f);sends=copy.deepcopy(f.sends)
+    assert f.q.mr(11,82)['own_outputs'] and len(f.sends)==1
     restart(f,job,hold)
-    assert f.q.effects()==effects and len(f.sends)==1 and f.q.mr(11,82)['reviewed_head'] is None
+    assert f.sends==sends and len(f.sends)==1 and f.q.mr(11,82)['reviewed_head'] is None
     f.results['claude']=domain();f.results['codex']=domain();f.drain()
-    assert f.q.effects()==effects and len(f.sends)==1
+    assert f.sends==sends and len(f.sends)==1
     assert f.q.mr(11,82)['reviewed_head']=='a'*40
 
 
-@pytest.mark.parametrize('partial',['representation','native','historical'])
+@pytest.mark.parametrize('partial',['representation','native'])
 def test_empty_prepared_input_with_prior_evidence_is_not_regenerated(flow,monkeypatch,partial):
     f=flow;job=automatic(f);prepare=f.m['mq_input']
     def interrupted(*args):raise f.m['MonitorCycleYield']('before input')

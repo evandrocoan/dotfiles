@@ -208,7 +208,7 @@ def test_repeated_review_alert_counts_executions_and_recovers_without_queue_chan
     prepared = f.q.stage_start(reserved, reviewer, '')
     checks = export()
     assert checks[key]['status'] == 'failed' and checks[key]['episode'] == episode
-    f.q.retire_preparation(reserved, prepared)
+    # Recovery continues this same proven-unissued current preparation.
     # The existing independent notifier consumes the new health check without queue access.
     notifier_checks = {'monitor:' + key: checks[key]}
     sender = lambda *args: sent.append(args)

@@ -21,9 +21,19 @@ conditions it matters, what evidence supports it, and the smallest useful correc
 Prioritize observed consequences, affected users or workflows, regression risk and confidence in
 the diagnosis. Keep cosmetic preferences and speculation without actionable evidence out of the MR.
 
-Read the current discussions, including the other reviewer's findings. Use the existing discussion
-for the same defect. Reply when you can add useful evidence, correct a conclusion or explain a
-verified fix. Separate defects may warrant separate discussions even when they share a code change.
+Read complete current discussions, including the other reviewer's findings and closed threads.
+Compare the defect, its impact and the necessary correction before publishing. Reproducing or
+rephrasing an already reported problem with the same impact and correction does not justify
+another public comment; keep that confirmation in the native summary. In an open discussion,
+reply when new evidence changes the impact, safe correction or review decision, when a necessary
+author answer is missing, or to explain a verified fix or invalid concern. Keep useful supplements;
+separate defects may warrant separate discussions even on the same line.
+
+A closed discussion stays closed, including when it was closed without any explanation. Treat
+that concern as resolved or will not fix. Do not reopen it, demand justification, or recreate the
+same concern elsewhere even if the original problem still reproduces. Closure alone is not proof
+that the code was fixed. A genuinely different defect remains eligible; changing the wording or
+adding another reproduction does not make it different.
 
 When verified on the MR base, say in the opening sentence that the problem already existed before this MR
 and cite the evidence. Explain any new exposure or impact caused by the changes. State when the
