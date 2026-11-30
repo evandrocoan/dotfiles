@@ -625,8 +625,12 @@ curl --fail http://127.0.0.1:8000/mattermost/notifications
 systemctl --user restart monitor_screen_locked.service mattermost-tray.service
 ```
 
-The existing screen-lock presence feature still requires `xscreensaver-command`; failed screen
-checks do not prevent notification reporting. The notification indicator requires a loaded channel
+The screen-lock presence query detects an active Light Locker or XScreenSaver automatically.
+Light Locker uses the installed `gdbus` and `loginctl` tools; XScreenSaver uses
+`xscreensaver-command -time`. Only the active provider's query tools are needed. Unavailable or
+unrecognized observations return HTTP 503; failed screen checks do not prevent notification
+reporting. After updating the Python script, restart `monitor_screen_locked.service` and check
+`http://127.0.0.1:8000/screen-status`. The notification indicator requires a loaded channel
 view and recognized Mattermost favicons; other pages show unavailable status.
 
 To remove the tray, stop `mattermost-tray.service` and remove its installed unit and autostart file.

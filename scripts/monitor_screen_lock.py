@@ -1,4 +1,8 @@
+import logging
+import os
+import re
 import subprocess
+import time
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
@@ -14,7 +18,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 notifications = NotificationState()
 
 """
-A FastAPI application to monitor screen lock status using xscreensaver-command.
+A FastAPI application to monitor the active Light Locker or XScreenSaver.
 
 cp -rv ./install/* ~/.config/
 systemctl --user daemon-reload
@@ -30,6 +34,80 @@ journalctl --user -u monitor_screen_locked.service -f
 class ScreenStatus(BaseModel):
     status: Literal["locked", "blank", "unlocked"]
     raw_output: str
+
+
+def screen_query(command, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Screen query deadline exceeded")
+    result = subprocess.run(command, capture_output=True, text=True, check=True,
+                            timeout=remaining, env={**os.environ, "LC_ALL": "C"})
+    return result.stdout.strip()
+
+
+def light_locker_owner(deadline):
+    """Identify the running session-bus provider, rather than an installed executable."""
+    bus = ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+           "--object-path", "/org/freedesktop/DBus", "--method"]
+    try:
+        value = screen_query([*bus, "org.freedesktop.DBus.GetNameOwner", "org.freedesktop.ScreenSaver"], deadline)
+    except FileNotFoundError:
+        return None  # XScreenSaver can run without the optional D-Bus client.
+    except subprocess.CalledProcessError as error:
+        if "org.freedesktop.DBus.Error.NameHasNoOwner" in (error.stderr or ""):
+            return None
+        raise
+    match = re.fullmatch(r"\('(:[0-9]+\.[0-9]+)',\)", value)
+    if not match:
+        raise ValueError("Invalid screensaver bus owner")
+    owner = match[1]
+    value = screen_query([*bus, "org.freedesktop.DBus.GetConnectionUnixProcessID", owner], deadline)
+    match = re.fullmatch(r"\(uint32 ([1-9][0-9]*),\)", value)
+    if not match:
+        raise ValueError("Invalid screensaver process identity")
+    process = Path("/proc") / match[1]
+    if process.stat().st_uid != os.getuid():
+        raise ValueError("Screensaver belongs to another user")
+    return owner if (process / "exe").resolve(strict=True).name == "light-locker" else None
+
+
+def query_light_locker(owner, deadline):
+    # Pin the unique bus owner: a disappearing daemon must not activate a replacement.
+    value = screen_query(["gdbus", "call", "--session", "--dest", owner,
+        "--object-path", "/org/freedesktop/ScreenSaver", "--method",
+        "org.freedesktop.ScreenSaver.GetActive"], deadline)
+    if value not in {"(true,)", "(false,)"}:
+        raise ValueError("Invalid Light Locker active state")
+    active = value == "(true,)"
+    session = screen_query(["loginctl", "show-user", str(os.getuid()), "--property=Display", "--value",
+                            "--no-ask-password"], deadline)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", session):
+        raise ValueError("No graphical login session")
+    fields = ("User", "Type", "Class", "Remote", "Display", "LockedHint")
+    value = screen_query(["loginctl", "show-session", session, "--no-pager", "--no-ask-password",
+                          *["--property=" + field for field in fields]], deadline)
+    rows = [line.split("=", 1) for line in value.splitlines() if "=" in line]
+    properties = dict(rows)
+    if (len(rows) != len(fields) or set(properties) != set(fields)
+            or properties["User"] != str(os.getuid()) or properties["Type"] != "x11"
+            or properties["Class"] != "user" or properties["Remote"] != "no"
+            or not os.environ.get("DISPLAY") or properties["Display"] != os.environ["DISPLAY"]
+            or properties["LockedHint"] not in {"yes", "no"}):
+        raise ValueError("Graphical session lock state unavailable or mismatched")
+    locked = properties["LockedHint"] == "yes"
+    status = "locked" if locked else "blank" if active else "unlocked"
+    return ScreenStatus(status=status,
+                        raw_output=f"light-locker: active={str(active).lower()}, locked={str(locked).lower()}")
+
+
+def query_xscreensaver(deadline):
+    output = screen_query(["xscreensaver-command", "-time"], deadline).lower()
+    states = re.findall(r"^(?:xscreensaver-command:\s*)?screen (non-blanked|blanked|locked) since [^\r\n]+$",
+                        output, re.MULTILINE)
+    if len(states) != 1:
+        raise ValueError("Unrecognized XScreenSaver response")
+    return ScreenStatus(status={"non-blanked": "unlocked", "blanked": "blank", "locked": "locked"}[states[0]],
+                        raw_output=output)
 
 
 class NotificationReport(BaseModel):
@@ -66,51 +144,20 @@ async def get_notifications():
 
 @app.get("/screen-status", response_model=ScreenStatus)
 def get_screen_status():
-    """
-    Check if the screen is locked, blank, or unlocked using xscreensaver-command.
-
-    Returns:
-        ScreenStatus: Object containing the screen status and raw output
-    """
+    """Read the active supported locker; failed observations never imply an unlocked screen."""
     try:
-        result = subprocess.run(
-            ["xscreensaver-command", "-time"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5,
-        )
-        output = result.stdout.strip().lower()
-
-        # Determine status based on xscreensaver output
-        # Check for non-blanked first to avoid matching "blank" in "non-blanked"
-        if "screen non-blanked" in output or "screen saver off" in output:
-            status = "unlocked"
-        elif "screen locked" in output or "locked" in output:
-            status = "locked"
-        elif "screen blanked" in output or "blank since" in output:
-            status = "blank"
-        else:
-            # Default to unlocked if we can't determine
-            status = "unlocked"
-
-        return ScreenStatus(status=status, raw_output=output)
-
-    except subprocess.CalledProcessError as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to execute xscreensaver-command: {e.stderr}"
-        )
-    except FileNotFoundError:
-        raise HTTPException(
-            status_code=500,
-            detail="xscreensaver-command not found. Please ensure xscreensaver is installed."
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unexpected error: {str(e)}"
-        )
+        deadline = time.monotonic() + 1.5
+        try:
+            owner = light_locker_owner(deadline)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # A positive native reply can establish XScreenSaver without a working session bus.
+            # Keep both exceptions in the journal if neither provider can answer.
+            return query_xscreensaver(deadline)
+        return query_light_locker(owner, deadline) if owner else query_xscreensaver(deadline)
+    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError) as error:
+        diagnostic = (getattr(error, "stderr", "") or "").strip()[:1000]
+        logging.getLogger(__name__).warning("Screen query unavailable: %s; %s", error, diagnostic, exc_info=True)
+        raise HTTPException(status_code=503, detail="Screen status unavailable; inspect the screen monitor journal.") from error
 
 
 @app.get("/")
