@@ -61,7 +61,7 @@ services:
       dockerfile: local-observability/Dockerfile
       target: grafana
     environment:
-      # Grafana and its bundled Go plugins share this bounded thread budget.
+      # Limit Go CPU parallelism; pids_limit below also counts backend OS threads.
       GOMAXPROCS: "2"
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -71,6 +71,8 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Only the provisioned data sources are needed; retain the visualization plugins.
+      GF_PLUGINS_DISABLE_PLUGINS: alertmanager,grafana-azure-monitor-datasource,cloudwatch,elasticsearch,stackdriver,grafana-pyroscope-datasource,graphite,influxdb,jaeger,loki,mssql,mysql,opentsdb,grafana-postgresql-datasource,tempo,grafana-testdata-datasource,zipkin
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/services-overview.json
     secrets: [grafana-admin-password]
     volumes:

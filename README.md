@@ -1955,6 +1955,17 @@ the collector and API
 continue using the same directory. Do not expose these endpoints beyond loopback without a separate
 access design.
 
+Grafana loads the Infinity and Prometheus data source plugins used by these dashboards. Other
+data source plugins are disabled through `GF_PLUGINS_DISABLE_PLUGINS` in
+[Compose](scripts/local-observability/compose.yaml); visualization plugins remain available.
+Before using another native data source, remove its identifier from that setting and repeat
+startup. Services exported through the existing query API or Prometheus need no extra plugin.
+
+The container's PIDs budget includes threads in Grafana and its plugin processes. If historical
+graphs return `plugin.connectionUnavailable` while API tables work, inspect Grafana's logs and
+container PIDs usage; a healthy HTTP endpoint alone does not establish plugin readiness. Keep
+resource limits aligned with measured usage after changing the enabled plugins.
+
 Totals mean **observed completed reviewer stages**: the retained current-generation history at
 first collection plus results seen in later successful samples. Questions, explanations and
 coalesced administrative events do not count. A durable collector ledger deduplicates stage
