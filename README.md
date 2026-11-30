@@ -988,11 +988,15 @@ The active generation uses a private queue under
 `~/.local/state/codex-session-stats-queue/`, selected by `active-generation.json`. Runtime, shared
 review-rule or configured model/effort changes require an explicit fresh activation. Each activation
 creates a new queue identity, including when returning to a previous model. Completed MR code
-checkpoints, each reviewer's independent coverage and the last covered discussion snapshot survive
-from the selected current schema. An unchanged reviewed commit does not start another code review;
-new commits and uncovered discussion changes remain eligible. Old tasks, automatic questions and
-uncertain publications are abandoned; their files and native chats stay as evidence. There is no
-compatibility, schema migration or old-task resumption. Public GitLab comments remain. A fresh
+checkpoints, each reviewer's independent coverage and latest inventory observations survive from
+the selected current schema. Genuine pending automatic changes keep their original event identity
+and run as fresh tasks/chats, including real changes whose native attempt failed or held a question.
+Old question/retry execution and operator restarts are abandoned; already settled rounds do not
+return to retry a reviewer. Missing
+discussion history establishes a baseline without scheduling a recheck; actual changes after the
+last observation remain eligible. Old native tasks, questions and uncertain publications are
+abandoned; their files and native chats stay as evidence. There is no compatibility, schema
+migration or old native-task resumption. Public GitLab comments remain. A fresh
 review of unfinished work can duplicate a publication from the abandoned generation.
 
 For an update, stop the timer and consumer first. Using the still-installed previous runtime,

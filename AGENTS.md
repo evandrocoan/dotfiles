@@ -101,13 +101,17 @@ classifier, fallback reviewer or extra classification call.
 
 Updates use one current runtime and task contract. Explicit activation creates a fresh identity
 and task queue, new chats, current instructions and the configured model. It preserves completed
-MR code checkpoints, each reviewer's independent coverage and the last covered discussion snapshot
-from the selected current schema; observed but unreviewed changes remain eligible. There are no
-old task readers, schema adapters, migration,
-old-task resumption or historical recovery adapters. Exclude the previous generation's owned
+MR code checkpoints, each reviewer's independent coverage, latest inventory observations and
+genuine outstanding automatic change admissions from the selected current schema. Missing note
+history establishes a quiet baseline; an update never creates historical catchup work. Coalesced
+admissions retain their original before/after changes and FIFO identity in fresh tasks. Native
+inputs/results, question holds, retry execution and operator restart authority are abandoned.
+Unsettled real change admissions survive those native failures as fresh work; already settled
+rounds do not return merely to retry a reviewer. There are no historical
+format readers, schema adapters, migration or old native-task resumption. Exclude the previous generation's owned
 execution before replacing its runtime, including Claude's exit recorder. Keep unrelated
 processes and manual chats untouched. Historical files remain evidence outside active intake;
-old automatic tasks, questions and uncertain publications are abandoned. Duplicate comments from
+old native tasks, questions and uncertain publications are abandoned. Duplicate comments from
 this transition are accepted. A model/configuration rollback creates another fresh generation,
 never reselects an archived queue. Keep the consumer/work locks and health location stable.
 Status and launcher diagnostics remain observational across a generation mismatch.

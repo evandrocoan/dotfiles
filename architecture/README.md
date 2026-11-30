@@ -10,7 +10,8 @@ local implementation plans.
   request provenance, ownership and recovery across MR chats.
 - [GitLab monitor simple queue](gitlab-monitor-simple-queue.md): implemented monitor-owned FIFO, ordered
   Claude/Codex stages, direct native GitLab tools, passive self-activity observation, current native
-  holds and fresh runtime generations preserving completed checkpoints without compatibility.
+  holds and fresh runtime generations preserving checkpoints, observations and genuine pending
+  changes without compatibility.
 
 ## Lifecycle
 

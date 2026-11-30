@@ -34,20 +34,30 @@ and fsync the parent directory before reporting activation. Bind the database id
 generation. A changed selection while acquiring ownership rejects without queue access.
 Revalidate current selection under ownership and immediately before native launch.
 
-Updates abandon the previous automatic tasks, questions, chats and uncertain publications. Under
-the same locks, activation reads only completed MR checkpoint fields from the immediately selected
-current schema, authenticating its origin, native home and exact generation identity. It copies
-the shared reviewed head, independent reviewer baselines and last actually covered discussion
-snapshot into the empty task queue; jobs, native contexts and holds never transfer. Seed code
-observation from the reviewed head, never from an observed but unreviewed later commit. Missing
-discussion coverage admits one discussion round at a known reviewed head, not another code review.
+Updates abandon previous native tasks, questions, chats and uncertain publications. Under the same
+locks, activation reads MR checkpoints, latest authenticated inventory observations and genuine
+outstanding automatic admissions from the immediately selected current schema, authenticating its
+origin, native home and exact generation identity. Preserve observation separately from actual
+code credit; neither missing history nor accumulated differences from an older review creates
+catchup work. Missing note history on a known MR establishes a quiet baseline. A new MR, changed
+head or actual discussion change after an established observation remains eligible.
+
+Project only immutable admission facts into fresh tasks: original source keys, order, kind/head,
+before/after discussion changes and explicitly linked coalesced members. Do not copy native
+inputs/results, chats, workspace snapshots, question holds or retry stage contracts. Genuine changes
+remain eligible when their native attempt failed or held a question without settling the round.
+Already settled rounds and operator restart authority are abandoned; later independent automatic
+admissions on the same MR remain eligible.
+Ordinary enqueue coalesces the preserved events and the worker obtains current authenticated
+context before native dispatch. Preparation uses only configured repository identities and
+revalidates the complete repository mapping and named-project binding before selector publication.
 Historical files and native chats remain evidence outside automatic readers. There are no old
-input/result readers, schema adapters, migrations, old-task resumption or recovery adapters. The operator
+format readers, schema adapters, migrations, native-task resumption or recovery adapters. The operator
 must exclude the previous generation's owned execution before replacing runtime files, including
 Claude's exit recorder. Authenticate the exact native turn or unit/invocation/cgroup; do not stop
 unrelated manual chats or the shared native server. Duplicate comments resulting from abandonment
 are accepted. Initial inventory reads existing GitLab concerns and queues uncovered open heads
-and discussion changes without discarding completed code coverage.
+and discussion changes after the preserved observation without discarding completed code coverage.
 
 Reviewers publish directly through ordinary GitLab HTTP MCP. The monitor owns FIFO admission,
 ordered native execution, exact input/result identity, current holds and actual code coverage.
@@ -213,16 +223,6 @@ current open head, with a matching target and diff basis, establishes its baseli
 checkpoint does not supply individual coverage. Missing or invalid
 basis preserves ordinary settlement without establishing a reusable baseline. Job rotation keeps
 coverage in the MR record; validated whole-MR retirement removes it with that record.
-
-The first pre-launch context freezes the round's discussion snapshot and allocates a strictly
-increasing per-MR capture order, independently of inventory event order.
-Only actual successful review settlement at the same current open head records that snapshot as
-covered; a failed or unanswered round does not. Retries keep the original snapshot, and an older
-round settling late cannot replace a later covered observation. A full round reset archives that
-snapshot and captures a new one; selective reviewer retries keep it. Never use settlement-time threads
-as coverage: comments published during the review must remain eligible. Activation retains the
-covered snapshot independently of the latest inventory observation, preserving pending additions,
-edits, removals and resolution changes.
 
 Current automatic code tasks freeze the individual baseline, target head and basis with the
 input. A reviewer without reusable coverage receives complete scope. For an incremental candidate,
@@ -510,13 +510,15 @@ authority; startup still performs its own coordinated validation.
 
 ## Transition and traceability
 
-The active generation exclusively owns automatic scheduling. Activation transfers only completed
-MR checkpoint fields from its selected current-schema database, never historical schemas or task
-records, and never edits native history. Before replacement, exclude exact
+The active generation exclusively owns automatic scheduling. Activation transfers only current
+MR checkpoints, inventory observations and eligible canonical pending admissions from its selected
+current-schema database, never historical schemas or native execution contracts, and never edits
+native history. Before replacement, exclude exact
 owned native executions and their recorder; keeping the timer or consumer inactive alone is
 insufficient. Preserve raw previous files as evidence outside runtime readers. Public GitLab
 threads remain review input, including closed dispositions. The first inventory retains proven
-code coverage and admits uncovered changes. Configuration rollback also creates a fresh activation.
+code coverage and admits changes after the preserved observation. Configuration rollback also
+creates a fresh activation, without replaying historical discussions.
 
 One normalized configuration reader selects the active identity. Codex chats are created lazily
 per MR; folder changes within the generation also use fresh chats without rewriting old ones.
@@ -540,7 +542,7 @@ Shared native server lifetime is independent of queue activation.
 | Independent operational alerts | Bounded health export, `scripts/codex_monitor_alert.py`, separate user timer and private delivery state | `scripts/tests/test_codex_monitor_alert.py`: caught failures, busy and incomplete cycles, scoped recovery, terminal retries, validated MR retirement and holds, startup/suspend, stale evidence, bounded delivery and reminders across restarts |
 | Static desktop bootstrap preparation | Shared lifecycle backend before cold native start; existing-server validation remains read-only | Actual preparation-helper protection for app-tool options only, TOML/comment preservation, private backup, no-op and failure/concurrency/path denials; installed absent/false-config cold start and effective native/GUI/tool verification; no permission-default edit at launch |
 | Operator permission-profile migration | Separately authorized external applicator reusing the lifecycle cold-start authority; explicit reviewer policies and manual defaults stay with their existing owners | Fresh layer/requirement and GUI/CLI/automatic-work quiescence evidence before publication, sealed source/artifact identities, private exact backup/read-back/guarded recovery, installed default filesystem/network/approval behavior without selection overrides, historical scope continuity and explicit concurrent role selection; `scripts/codex_permission_migration.py` and its focused cold/reader/operator regression tests |
-| Fresh tasks and completed checkpoint continuity | `mq_activation_checkpoints`, pre-launch observation, `MonitorQueue.finish` and `mq_inventory` | `test_codex_gitlab_direct.py`: activation/rollback without old chats or tasks, unchanged code, newer unreviewed head, independent peer coverage, pending edits/removals/resolution, post-launch comments, late settlement and source identity rejection |
+| Fresh tasks and actual pending changes | `mq_activation_state`, ordinary enqueue, `MonitorQueue.finish` and `mq_inventory` | `test_codex_gitlab_direct.py`: quiet missing history, activation/rollback without native contracts, pending code/coalesced discussion before-images, independent peer coverage, later changes after holds/retries/operator restart, post-launch comments and source/config identity rejection |
 | Visible native requests  | Current stage input, native dispatch, validation and continuation | Exact message/context, old-format rejection, large Claude stdin, pre-exec failure and installed-client delivery checks |
 | Explicit full-round restart  | Operator control, original native question, existing queue and intake | Native-answer frontier/races, late replies, exact target, fresh complete review/chat, FIFO/history preservation and rejection controls |
 | Explicit MR abandonment | `mq_restart_mr`, durable operator authority and native termination | `test_codex_gitlab_restart_mr.py`: multi-job/head reset, unknown delivery, native denials, rollback, concurrency, idempotence, inventory and real worker progression |
