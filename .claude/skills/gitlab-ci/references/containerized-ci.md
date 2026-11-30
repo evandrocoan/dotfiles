@@ -72,46 +72,48 @@ Choose the Compose lifecycle from the services that may exit:
   successful exits, so it cannot finish a CI test after a terminal service returns `0`.
   Do not add `--exit-code-from` as a workaround because that option implies
   `--abort-on-container-exit`.
-- When expected one-shots are dependencies of a terminal test, model their success with
-  `depends_on` and `condition: service_completed_successfully`, then use the terminal
-  service as the lifecycle boundary:
-
-```bash
-docker compose up -d --quiet-pull <terminal-service>
-docker compose logs --follow --no-color <terminal-service> &
-docker compose wait --down-project <terminal-service>
-```
-
-The first command starts the dependency graph and fails if a required setup service fails. The
-log follower exposes the terminal service's output without becoming the result authority. The
-Compose wait returns the named terminal service's exit status and tears down that isolated project.
-Keep `after_script` cleanup as a fallback for cancellation or startup failure. Do not use detached
-`up` followed only by `wait`: `wait` does not stream container output, and `--down-project` can
-remove the container before later log collection.
-
-If Compose has `wait` but lacks `wait --down-project`, preserve both the terminal and cleanup
-results explicitly:
+- When a terminal test depends on successful setup or migration jobs, use `depends_on` with
+  `condition: service_completed_successfully` for those jobs. Export a unique `COMPOSE_PROJECT_NAME` for
+  the job and set `TERMINAL_SERVICE` to the name of the test service. Run one instance of that
+  service with no automatic restart. Keep its container until both its output and exit code have
+  been collected.
 
 ```bash
 set -euo pipefail
-docker compose up -d --quiet-pull <terminal-service>
-docker compose logs --follow --no-color <terminal-service> &
-set +e
-docker compose wait <terminal-service>
-TERMINAL_STATUS="$?"
-docker compose down --remove-orphans
-CLEANUP_STATUS="$?"
-set -e
-if [[ "${TERMINAL_STATUS}" -ne 0 ]]; then
+: "${COMPOSE_PROJECT_NAME:?}" "${TERMINAL_SERVICE:?}"
+
+docker compose up -d --quiet-pull "${TERMINAL_SERVICE}"
+CONTAINER_ID="$(docker compose ps --all --quiet "${TERMINAL_SERVICE}")"
+if [[ -z "${CONTAINER_ID}" || "${CONTAINER_ID}" == *$'\n'* ]]; then
+    printf '%s\n' 'Expected exactly one container for the terminal service.' >&2
+    exit 1
+fi
+
+LOG_STATUS=0
+docker container logs --follow "${CONTAINER_ID}" || LOG_STATUS="$?"
+TERMINAL_STATUS="$(docker container wait "${CONTAINER_ID}")"
+CLEANUP_STATUS=0
+docker compose down --remove-orphans || CLEANUP_STATUS="$?"
+
+if [[ "${TERMINAL_STATUS}" != 0 ]]; then
     exit "${TERMINAL_STATUS}"
+fi
+if [[ "${LOG_STATUS}" != 0 ]]; then
+    exit "${LOG_STATUS}"
 fi
 exit "${CLEANUP_STATUS}"
 ```
 
-If Compose lacks `wait` entirely, use a repository-owned wrapper that waits for the exact terminal
-container, reads its recorded exit status, tears down only the isolated Compose project, and
-returns the terminal status. Do not replace that lifecycle with sleeps, log matching, or an
-unbounded polling loop.
+Look up the service with `ps --all` so the same procedure works even when the test finishes
+before Compose lists it. Follow the logs of that exact container in the foreground. This
+prints live output for a running test and retained output for one that has already stopped.
+Use a logging driver that supports reading container logs. `docker container wait` prints the
+container's exit code to stdout. Return that number, including on test failure. If the test
+succeeds, propagate a log or cleanup failure instead.
+
+Keep the project-scoped `after_script` cleanup for cancellation, failed setup, or an error
+looking up or waiting for the container. Use its recorded exit code to determine completion.
+Avoid fixed sleeps, log matching, and unbounded polling.
 
 If a dependency requires a custom readiness probe, put it in a Compose healthcheck
 or a bounded helper executed inside its Compose service. Refuse to run the payload
