@@ -53,10 +53,13 @@ def test_only_current_input_is_accepted(flow,old_format):
         flow.m['mq_input_context'](flow.q,stage)
 
 
-def test_activation_never_resurrects_previous_model_work_or_chats(flow):
+def test_activation_never_resurrects_previous_model_work_or_chats(flow,monkeypatch):
     f=flow
+    inventory_api(f,monkeypatch)
+    f.context['mr'].update(target_project_id=11,target_branch='main')
     job=automatic(f,reviewers=['codex']);f.drain()
     old_chat=f.q.mr(11,82)['chats']['codex']
+    coverage=copy.deepcopy(f.q.mr(11,82)['reviewed_code_by_reviewer'])
     old_path=f.q.path
     old_model=f.raw['model']
     paths=[]
@@ -71,7 +74,13 @@ def test_activation_never_resurrects_previous_model_work_or_chats(flow):
         q=f.m['MonitorQueue'](config)
         try:
             paths.append(q.path)
-            assert q.jobs()==[] and q.mrs()==[]
+            assert q.jobs()==[]
+            record=q.mr(11,82)
+            assert record['reviewed_head']=='a'*40
+            assert record['reviewed_code_by_reviewer']==coverage
+            assert record['chats']=={} and record['hold'] is None
+            f.m['mq_inventory'](config,q)
+            assert q.jobs()==[]
             fresh=q.enqueue(11,82,source_key='new-generation-code',kind='code',head='a'*40,
                 source={'origin':'automatic','head':'a'*40},context=copy.deepcopy(f.context),
                 reviewers=['codex'])
@@ -83,6 +92,126 @@ def test_activation_never_resurrects_previous_model_work_or_chats(flow):
     assert f.q.mr(11,82)['chats']['codex']==old_chat
     with pytest.raises(RuntimeError,match='generation changed'):
         f.m['mq_require_generation'](f.config)
+
+
+def inventory_api(f,monkeypatch):
+    class API:
+        def __init__(self,*a,**kw):pass
+        def project(self):return {'id':11}
+        def pages(self,*a,**kw):yield [{'iid':82}],True
+    monkeypatch.setitem(f.m,'MonitorGitLab',API)
+
+
+def reactivate(f):
+    config=f.m['mq_activate'](f.m['mq_config'](f.config_path),replace=True)
+    f.q.close()
+    f.config.clear();f.config.update(config)
+    f.q=f.m['MonitorQueue'](f.config)
+
+
+def discussion_note():
+    return {'id':10,'body':'Original concern','author':{'id':7},'system':False,
+        'created_at':'2026-10-19T00:00:00Z','updated_at':'2026-10-19T00:00:00Z',
+        'resolvable':True,'resolved':False}
+
+
+@pytest.mark.parametrize('change',['removed','edited','resolved'])
+def test_activation_preserves_uncovered_discussion_before_image(flow,monkeypatch,change):
+    f=flow;inventory_api(f,monkeypatch)
+    note=discussion_note();f.context['threads']=[{'id':'existing','notes':[note]}]
+    f.m['mq_inventory'](f.config,f.q);f.drain()
+    before=f.m['mq_note_versions'](f.context['threads'])
+    if change=='removed':f.context['threads']=[]
+    elif change=='edited':note.update(body='Edited concern',updated_at='2026-10-20T00:00:00Z')
+    else:note.update(resolved=True,resolved_at='2026-10-20T00:00:00Z')
+    after=f.m['mq_note_versions'](f.context['threads'])
+    f.m['mq_inventory'](f.config,f.q)
+    assert f.q.jobs('pending')[0]['kind']=='discussion'
+    reactivate(f)
+    assert f.q.jobs()==[] and f.q.mr(11,82)['reviewed_head']=='a'*40
+    f.m['mq_inventory'](f.config,f.q)
+    pending=f.q.jobs('pending')
+    assert len(pending)==1 and pending[0]['kind']=='discussion'
+    assert pending[0]['source']['note_delta']=={'before':before,'after':after}
+    f.m['mq_inventory'](f.config,f.q)
+    assert len(f.q.jobs())==1
+
+
+def test_activation_readmits_unreviewed_head_with_independent_peer_baselines(flow,monkeypatch):
+    f=flow;inventory_api(f,monkeypatch)
+    f.context['mr'].update(target_project_id=11,target_branch='main')
+    automatic(f,reviewers=['codex']);f.drain()
+    f.context['head']=f.context['mr']['sha']=f.context['mr']['diff_refs']['head_sha']='d'*40
+    f.context['diff']['head_commit_sha']='d'*40
+    f.results.update(claude={**domain(),'head':'d'*40},codex={**domain(),'head':'d'*40})
+    f.m['mq_inventory'](f.config,f.q)
+    assert f.q.mr(11,82)['observed_head']=='d'*40
+    reactivate(f)
+    assert f.q.mr(11,82)['observed_head']=='a'*40
+    assert set(f.q.mr(11,82)['reviewed_code_by_reviewer'])=={'codex'}
+    f.m['mq_inventory'](f.config,f.q)
+    job=f.q.jobs('pending')[0]
+    assert job['kind']=='code' and job['head']=='d'*40
+    f.drain()
+    stages={s['reviewer']:s for s in f.q.job(job['id'])['stages']}
+    assert stages['claude']['input_context']['code_review_scope']['mode']=='complete'
+    assert stages['codex']['input_context']['code_review_scope']['baseline']=='a'*40
+
+
+def test_activation_does_not_cover_a_comment_published_during_review(flow,monkeypatch):
+    f=flow;inventory_api(f,monkeypatch)
+    f.results['codex']=domain(actions=[{'kind':'finding','key':'new','body':'Useful new concern'}])
+    automatic(f,reviewers=['codex']);f.drain()
+    assert f.context['threads']
+    reactivate(f);f.m['mq_inventory'](f.config,f.q)
+    pending=f.q.jobs('pending')
+    assert len(pending)==1 and pending[0]['kind']=='discussion'
+    delta=pending[0]['source']['note_delta']
+    assert delta['before']==[] and delta['after']==f.m['mq_note_versions'](f.context['threads'])
+
+
+def test_late_retry_cannot_overwrite_a_later_covered_discussion(flow,monkeypatch):
+    f=flow;inventory_api(f,monkeypatch)
+    f.results['codex']=RuntimeError('provider failure')
+    f.m['mq_inventory'](f.config,f.q);job=f.q.jobs()[0];f.drain()
+    assert f.q.job(job['id'])['review_attempt']['reviewers']==['codex']
+    f.context['threads']=[{'id':'existing','notes':[discussion_note()]}]
+    f.results['codex']=domain()
+    f.q.enqueue(11,82,source_key='separate-admitted-discussion',kind='discussion',head='a'*40,
+        source={'origin':'automatic'},context=copy.deepcopy(f.context))
+    f.drain()
+    covered=copy.deepcopy(f.q.mr(11,82)['reviewed_observation'])
+    assert covered['note_versions']==f.m['mq_note_versions'](f.context['threads'])
+    retry=f.q.job(job['id'])
+    assert f.q.mr(11,82)['observation_generation']==1
+    assert covered['order']>retry['review_observation']['order']
+    with f.q.atomic():retry['retry_at']=0;f.q.save(retry)
+    f.drain()
+    assert f.q.mr(11,82)['reviewed_observation']==covered
+    reactivate(f);f.m['mq_inventory'](f.config,f.q)
+    assert f.q.jobs()==[]
+
+
+def test_unknown_discussion_baseline_never_repeats_known_code(flow,monkeypatch):
+    f=flow;inventory_api(f,monkeypatch)
+    record=f.q.mr(11,82);record['reviewed_head']='a'*40
+    with f.q.atomic():f.q.put_mr(record)
+    reactivate(f);f.m['mq_inventory'](f.config,f.q)
+    pending=f.q.jobs('pending')
+    assert len(pending)==1 and pending[0]['kind']=='discussion'
+    assert 'note_delta' not in pending[0]['source']
+    f.m['mq_inventory'](f.config,f.q)
+    assert len(f.q.jobs())==1
+
+
+@pytest.mark.parametrize('field,value',[('schema',1),('origin','https://different.example.test'),
+    ('codex_home','/different-home')])
+def test_activation_rejects_incompatible_checkpoint_identity(flow,field,value):
+    f=flow;selector=Path(f.config['generation_path']).read_bytes()
+    with f.q.atomic():f.q.set_meta('identity',{**f.q.meta('identity'),field:value})
+    with pytest.raises(RuntimeError,match='checkpoint source identity mismatch'):
+        f.m['mq_activate'](f.config,replace=True)
+    assert Path(f.config['generation_path']).read_bytes()==selector
 
 
 def test_activation_and_dispatch_share_stable_locks(flow):
@@ -804,6 +933,7 @@ def test_native_hold_observation_keeps_causal_progress_across_bounded_cycles(flo
 @pytest.mark.parametrize('provider',['codex','claude'])
 def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manual_context(flow,provider):
     f=flow
+    f.context['threads']=[{'id':'original','notes':[discussion_note()]}]
     f.results[provider]=domain(outcome='question',question='Qual regra devo usar?')
     job=automatic(f,reviewers=[provider]);f.drain();hold=f.q.mr(11,82)['hold']
     if provider=='codex':
@@ -819,8 +949,16 @@ def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manua
     assert result['restarted'] and f.q.mr(11,82)['hold'] is None
     saved=f.q.job(job['id'])
     assert saved['stages']==[] and saved['rounds'][-1]['stages']==original['stages']
+    assert 'review_observation' not in saved
+    assert saved['rounds'][-1]['review_observation']==original['review_observation']
     assert saved['rounds'][-1]['retirement']['question']==current and f.sends==[]
     assert f.m['mq_restart_review'](f.config,job['id'],hold['stage_id'],'explicit new review')==result
+    f.context['threads']=[]
+    f.results[provider]=domain();f.drain()
+    assert f.q.job(job['id'])['review_observation']['note_versions']==[]
+    reactivate(f)
+    # No note inventory ran between captures, so ordering cannot use its generation.
+    assert f.q.mr(11,82)['reviewed_observation']['note_versions']==[]
 
 
 

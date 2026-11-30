@@ -240,7 +240,10 @@ def test_allocation_interruption_does_not_adopt_directory_or_launch_it(flow,monk
 def test_archived_round_scratch_survives_reset_and_is_cleaned(flow,monkeypatch):
     f=flow;job=enqueue(f);f.step();f.step()
     saved=f.q.job(job['id']);path=Path(saved['stages'][0]['scratch']['path'])
+    observation=copy.deepcopy(saved['review_observation'])
     f.m['mq_reset_round'](f.q,saved,'fixture round reset')
+    assert 'review_observation' not in f.q.job(job['id'])
+    assert f.q.job(job['id'])['rounds'][0]['review_observation']==observation
     f.m['mq_cleanup_scratch'](f.config,f.q)
     assert not path.exists()
     assert f.q.job(job['id'])['rounds'][0]['stages'][0]['scratch']['state']=='removed'

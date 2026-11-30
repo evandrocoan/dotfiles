@@ -100,7 +100,10 @@ in order after success or any terminal failure; retry only failed reviewers. The
 classifier, fallback reviewer or extra classification call.
 
 Updates use one current runtime and task contract. Explicit activation creates a fresh identity
-and queue, new chats, current instructions and the configured model; no old readers, migration,
+and task queue, new chats, current instructions and the configured model. It preserves completed
+MR code checkpoints, each reviewer's independent coverage and the last covered discussion snapshot
+from the selected current schema; observed but unreviewed changes remain eligible. There are no
+old task readers, schema adapters, migration,
 old-task resumption or historical recovery adapters. Exclude the previous generation's owned
 execution before replacing its runtime, including Claude's exit recorder. Keep unrelated
 processes and manual chats untouched. Historical files remain evidence outside active intake;
