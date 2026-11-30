@@ -84,7 +84,7 @@ services:
     ports:
       - 127.0.0.1:${OBSERVABILITY_GRAFANA_PORT:-3005}:3000
     mem_limit: 384m
-    pids_limit: 256
+    pids_limit: 1024
     depends_on:
       api:
         condition: service_healthy
