@@ -1,0 +1,543 @@
+{
+  "uid": "local-service-detail",
+  "title": "Serviços — detalhes",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "America/Sao_Paulo",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "tags": [
+    "local-services"
+  ],
+  "links": [
+    {
+      "title": "Visão geral",
+      "url": "/d/local-services/servicos-locais",
+      "type": "link"
+    },
+    {
+      "title": "Detalhes dos serviços",
+      "url": "/d/local-service-detail/servicos-detalhes",
+      "type": "link"
+    },
+    {
+      "title": "Codex Monitor",
+      "url": "/d/codex-monitor/codex-monitor",
+      "type": "link"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Como interpretar",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado"
+        },
+        "overrides": []
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Aguardando é normal para timers e reinícios periódicos bem sucedidos. **Última saída** e **Resultado da última saída** só aparecem quando há execução observada neste boot. Estado do processo não comprova resultado funcional. Consultas não expõem mensagens, tela, marcações de ponto ou arquivos de core. Os históricos abaixo abrangem todos os grupos; as tabelas seguem o filtro."
+      }
+    },
+    {
+      "id": 2,
+      "title": "Serviços e execuções",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/custom-services/tables/units?group=${group:percentencode}",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "group",
+              "text": "Grupo",
+              "type": "string"
+            },
+            {
+              "selector": "scope",
+              "text": "Escopo",
+              "type": "string"
+            },
+            {
+              "selector": "unit",
+              "text": "Unidade",
+              "type": "string"
+            },
+            {
+              "selector": "status",
+              "text": "Estado observado",
+              "type": "string"
+            },
+            {
+              "selector": "enabled",
+              "text": "Habilitação",
+              "type": "string"
+            },
+            {
+              "selector": "result",
+              "text": "Resultado do systemd",
+              "type": "string"
+            },
+            {
+              "selector": "schedule",
+              "text": "Agendamento",
+              "type": "string"
+            },
+            {
+              "selector": "restart_count",
+              "text": "Reinícios automáticos",
+              "type": "number"
+            },
+            {
+              "selector": "last_run_success",
+              "text": "Resultado da última saída",
+              "type": "number"
+            },
+            {
+              "selector": "last_start_ms",
+              "text": "Último início",
+              "type": "number"
+            },
+            {
+              "selector": "last_exit_ms",
+              "text": "Última saída",
+              "type": "number"
+            },
+            {
+              "selector": "duration_seconds",
+              "text": "Duração (s)",
+              "type": "number"
+            },
+            {
+              "selector": "next_run_ms",
+              "text": "Próxima execução prevista",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Último início"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Última saída"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Próxima execução prevista"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resultado da última saída"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Falhou",
+                        "color": "red"
+                      },
+                      "1": {
+                        "text": "Concluiu",
+                        "color": "green"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Consultas e evidências disponíveis",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "local-service-api"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://api:8080/api/v1/services/custom-services/tables/probes?group=${group:percentencode}",
+          "url_options": {
+            "method": "GET"
+          },
+          "format": "table",
+          "parser": "backend",
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "group",
+              "text": "Grupo",
+              "type": "string"
+            },
+            {
+              "selector": "title",
+              "text": "Consulta",
+              "type": "string"
+            },
+            {
+              "selector": "status",
+              "text": "Estado",
+              "type": "string"
+            },
+            {
+              "selector": "value",
+              "text": "Valor",
+              "type": "number"
+            },
+            {
+              "selector": "value_unit",
+              "text": "Unidade",
+              "type": "string"
+            },
+            {
+              "selector": "age_seconds",
+              "text": "Idade na fonte (s)",
+              "type": "number"
+            },
+            {
+              "selector": "detail",
+              "text": "Evidência / limite",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "local-service-api"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Reinícios automáticos desde a ativação — todos os grupos",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "local_custom_unit_restart_count",
+          "legendFormat": "{{scope}} / {{unit}}"
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "local-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Espaço em disco (%) — Netdata",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "local_custom_probe_value{group_id=\"storage\"}",
+          "legendFormat": "{{probe}}"
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "local-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Core dumps pendentes — resumo público",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "local-prometheus"
+          },
+          "expr": "local_custom_probe_value{probe=\"pending-cores\"}",
+          "legendFormat": "Core dumps"
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "local-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          },
+          "noValue": "Não verificado",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "group",
+        "label": "Grupo",
+        "type": "custom",
+        "query": "Todos,Checagem SSH,Ponto,Mattermost e tela,Disco e SMART,Memória e swap,Incidentes e retenção,Core dumps,GitLab MCP,TeamViewer,Manutenção do Docker,Sessão e chaveiro,Coletores do host,Coletores e alertas do painel",
+        "current": {
+          "text": "Todos",
+          "value": "Todos"
+        },
+        "options": [
+          {
+            "text": "Todos",
+            "value": "Todos",
+            "selected": true
+          },
+          {
+            "text": "Checagem SSH",
+            "value": "Checagem SSH",
+            "selected": false
+          },
+          {
+            "text": "Ponto",
+            "value": "Ponto",
+            "selected": false
+          },
+          {
+            "text": "Mattermost e tela",
+            "value": "Mattermost e tela",
+            "selected": false
+          },
+          {
+            "text": "Disco e SMART",
+            "value": "Disco e SMART",
+            "selected": false
+          },
+          {
+            "text": "Memória e swap",
+            "value": "Memória e swap",
+            "selected": false
+          },
+          {
+            "text": "Incidentes e retenção",
+            "value": "Incidentes e retenção",
+            "selected": false
+          },
+          {
+            "text": "Core dumps",
+            "value": "Core dumps",
+            "selected": false
+          },
+          {
+            "text": "GitLab MCP",
+            "value": "GitLab MCP",
+            "selected": false
+          },
+          {
+            "text": "TeamViewer",
+            "value": "TeamViewer",
+            "selected": false
+          },
+          {
+            "text": "Manutenção do Docker",
+            "value": "Manutenção do Docker",
+            "selected": false
+          },
+          {
+            "text": "Sessão e chaveiro",
+            "value": "Sessão e chaveiro",
+            "selected": false
+          },
+          {
+            "text": "Coletores do host",
+            "value": "Coletores do host",
+            "selected": false
+          },
+          {
+            "text": "Coletores e alertas do painel",
+            "value": "Coletores e alertas do painel",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  }
+}

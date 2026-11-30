@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh workstation service observations every minute
+
+[Timer]
+OnStartupSec=20s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=local-service-observations.service
+
+[Install]
+WantedBy=timers.target

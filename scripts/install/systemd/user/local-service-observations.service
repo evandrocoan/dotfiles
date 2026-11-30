@@ -1,0 +1,12 @@
+[Unit]
+Description=Observe documented workstation services for the local dashboard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/scripts/observability.py collect-services
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+MemoryMax=256M
+TasksMax=16
+TimeoutStartSec=45s

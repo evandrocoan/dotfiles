@@ -1291,5 +1291,22 @@
         "showHeader": true
       }
     }
+  ],
+  "links": [
+    {
+      "title": "Visão geral",
+      "url": "/d/local-services/servicos-locais",
+      "type": "link"
+    },
+    {
+      "title": "Detalhes dos serviços",
+      "url": "/d/local-service-detail/servicos-detalhes",
+      "type": "link"
+    },
+    {
+      "title": "Codex Monitor",
+      "url": "/d/codex-monitor/codex-monitor",
+      "type": "link"
+    }
   ]
 }

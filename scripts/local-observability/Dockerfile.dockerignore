@@ -2,5 +2,6 @@
 !pyproject.toml
 !poetry.lock
 !observability.py
+!service_observations.py
 !local-observability/
 !local-observability/Dockerfile

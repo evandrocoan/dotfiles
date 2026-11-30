@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import collections
 import fcntl
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -26,6 +27,11 @@ SERVICE = "codex-monitor"
 STATE = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "local-observability"
 NAME = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 MAX_SNAPSHOT = 32 * 1024 * 1024
+
+
+@lru_cache(maxsize=1)
+def custom_services():
+    return runpy.run_path(str(Path(__file__).with_name("service_observations.py")))
 
 
 def owned_directory(path, mode):
@@ -258,6 +264,32 @@ def collect(state=STATE, cli=None, config=None, cycle_seconds=900):
         return 0
 
 
+def collect_services(state, builder=None):
+    owned_directory(state, 0o700)
+    owned_directory(state / "snapshots", 0o755)
+    with (state / "services-collect.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        target = state / "snapshots/custom-services.json"
+        try:
+            document = (builder or custom_services()["build_snapshot"])()
+            custom_services()["validate_tables"](document)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as failure:
+            try:
+                document = load_json(target)
+            except (OSError, ValueError):
+                document = {"version": 1, "service": "custom-services", "title": "Serviços personalizados",
+                            "last_success_at": 0, "stale_after_seconds": 180, "tables": {}}
+            document.update(collection_ok=False, collection_error="Coleta de serviços indisponível.", collected_at=time.time())
+            atomic_json(target, document)
+            print("Service collection failed: " + type(failure).__name__, file=sys.stderr)
+            return 1
+        atomic_json(target, document)
+        return 0
+
+
 def snapshot_status(document, now):
     for key in ("last_success_at", "collected_at", "stale_after_seconds"):
         value = document[key]
@@ -267,6 +299,11 @@ def snapshot_status(document, now):
         raise ValueError("invalid collection status")
     age = max(0, now - document["last_success_at"])
     fresh = bool(document["collection_ok"]) and document["last_success_at"] <= now + 5 and age <= document["stale_after_seconds"]
+    if document.get("boot_id") is not None:
+        try:
+            fresh = fresh and document["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except OSError:
+            fresh = False
     return {"service": document["service"], "title": document["title"],
         "collection_ok": bool(document["collection_ok"]),
         "fresh": fresh, "data_fresh": int(fresh),
@@ -284,7 +321,12 @@ def metrics(document, now):
     status = snapshot_status(document, now)
     output = sample("local_service_collection_success", int(status["fresh"]), service=document["service"])
     output += sample("local_service_last_success_timestamp_seconds", document["last_success_at"], service=document["service"])
-    if not status["fresh"] or document["service"] != SERVICE:
+    if not status["fresh"]:
+        return output
+    if document["service"] == "custom-services":
+        return output + "".join(sample(name, value, **labels) for name, value, labels in
+                                custom_services()["metric_values"](document, now))
+    if document["service"] != SERVICE:
         return output
     summary = document["tables"]["summary"][0]
     for key in ("pending", "running", "failed_jobs", "held_mrs", "reviewed_rounds"):
@@ -342,6 +384,8 @@ def create_app(snapshot_dir=None):
                 raise ValueError("invalid tables")
             if service == SERVICE and document["last_success_at"]:
                 validate_monitor_tables(tables)
+            if service == "custom-services" and document["last_success_at"]:
+                custom_services()["validate_tables"](document)
             return document
         except FileNotFoundError:
             raise HTTPException(404, "No snapshot for this service") from None
@@ -370,9 +414,12 @@ def create_app(snapshot_dir=None):
         return [snapshot_status(read(service), time.time())]
 
     @app.get("/api/v1/services/{service}/tables/{table}")
-    def table(service: str, table: str, project: str = "", reviewer: str = "", state: str = ""):
+    def table(service: str, table: str, project: str = "", reviewer: str = "", state: str = "", group: str = ""):
         document = read(service)
-        if table not in document["tables"]:
+        tables = document["tables"]
+        if service == "custom-services" and document["last_success_at"]:
+            tables = custom_services()["materialize"](document, time.time(), snapshot_status(document, time.time())["fresh"])
+        if table not in tables:
             raise HTTPException(404, "Unknown table")
         if service == SERVICE and table == "summary":
             summary = dict(document["tables"][table][0])
@@ -383,7 +430,9 @@ def create_app(snapshot_dir=None):
             summary["monitor_cycle_stale"] = int(not status["fresh"] or not summary["health_available"] or
                 summary["monitor_cycle_age_seconds"] > 2 * summary["monitor_interval_seconds"] + 300)
             return [summary]
-        rows = document["tables"][table]
+        rows = tables[table]
+        if group and group != "Todos":
+            rows = [r for r in rows if group in (r.get("group_id"), r.get("group"))]
         if project:
             rows = [r for r in rows if project.casefold() in str(r.get("project", "")).casefold()]
         if reviewer and reviewer != "Todos":
@@ -417,7 +466,7 @@ def create_app(snapshot_dir=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["collect"])
+    parser.add_argument("action", choices=["collect", "collect-services"])
     parser.add_argument("--state", type=Path, default=STATE)
     parser.add_argument("--cli", type=Path)
     parser.add_argument("--config", type=Path)
@@ -427,7 +476,7 @@ def main():
     os.umask(0o077)
     if args.cycle_seconds < 60:
         parser.error("--cycle-seconds must be at least 60")
-    return collect(args.state, args.cli, args.config, args.cycle_seconds)
+    return collect_services(args.state) if args.action == "collect-services" else collect(args.state, args.cli, args.config, args.cycle_seconds)
 
 
 if __name__ == "__main__":

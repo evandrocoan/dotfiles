@@ -14,6 +14,26 @@ from observability import owned_directory
 ROOT = Path(__file__).resolve().parent
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "local-observability"
 STATE = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "local-observability"
+COLLECTORS = ("local-observability-collect", "local-service-observations")
+
+
+def installed_collectors(suffix, environment):
+    result = []
+    for collector in COLLECTORS:
+        name = collector + "." + suffix
+        observation = subprocess.run(["systemctl", "--user", "show", name,
+            "--property=LoadState", "--value"], env=environment, stdout=subprocess.PIPE,
+            text=True, timeout=10)
+        if observation.returncode not in (0, 4):
+            observation.check_returncode()
+        load = observation.stdout.strip()
+        if load == "not-found":
+            continue
+        observation.check_returncode()
+        if not load or "\n" in load:
+            raise RuntimeError("Unable to determine installed unit: " + name)
+        result.append(name)
+    return result
 
 
 def prepare_settings(config=CONFIG, state=STATE):
@@ -56,9 +76,10 @@ def main():
 
     if args.action == "start":
         prepare_settings()
-        collection = subprocess.run(["python3", "-I", str(ROOT / "observability.py"), "collect"], env=environment)
-        if collection.returncode:
-            print("Monitor data is unavailable; the dashboard will report unknown/stale data.")
+        for action in ("collect", "collect-services"):
+            collection = subprocess.run(["python3", "-I", str(ROOT / "observability.py"), action], env=environment)
+            if collection.returncode:
+                print(action + " data is unavailable; the dashboard will report unknown/stale data.")
         run([*compose, "config", "--quiet"])
         # Inspect resolved paths/ports in memory; never print the resolved configuration.
         model = json.loads(subprocess.check_output([*compose, "config", "--format", "json"], env=environment))
@@ -71,25 +92,32 @@ def main():
         run([*compose, "build"])
         units = Path.home() / ".config/systemd/user"
         units.mkdir(parents=True, exist_ok=True)
-        for suffix in ("service", "timer"):
-            source = ROOT / "install/systemd/user" / ("local-observability-collect." + suffix)
-            destination = units / source.name
-            # These units are owned by this feature; preserve an operator-edited installation.
-            if destination.exists() and destination.read_bytes() != source.read_bytes():
-                raise RuntimeError("Installed unit differs; inspect and update explicitly: " + str(destination))
-            shutil.copyfile(source, destination)
+        for collector in COLLECTORS:
+            for suffix in ("service", "timer"):
+                source = ROOT / "install/systemd/user" / (collector + "." + suffix)
+                destination = units / source.name
+                # These units are owned by this feature; preserve an operator-edited installation.
+                if destination.exists() and destination.read_bytes() != source.read_bytes():
+                    raise RuntimeError("Installed unit differs; inspect and update explicitly: " + str(destination))
+                shutil.copyfile(source, destination)
         run(["systemctl", "--user", "daemon-reload"])
-        run(["systemctl", "--user", "enable", "--now", "local-observability-collect.timer"])
+        run(["systemctl", "--user", "enable", "--now", *[c + ".timer" for c in COLLECTORS]])
         run([*compose, "up", "--detach", "--wait", "--wait-timeout", "180", "--no-build"])
         port = model["services"]["grafana"]["ports"][0]["published"]
-        print("Dashboard: http://127.0.0.1:" + str(port) + "/d/codex-monitor/codex-monitor")
+        print("Dashboard: http://127.0.0.1:" + str(port) + "/d/local-services/servicos-locais")
     elif args.action == "stop":
-        run(["systemctl", "--user", "disable", "--now", "local-observability-collect.timer"])
-        run(["systemctl", "--user", "stop", "local-observability-collect.service"])
+        timers = installed_collectors("timer", environment)
+        if timers:
+            run(["systemctl", "--user", "disable", "--now", *timers])
+        services = installed_collectors("service", environment)
+        if services:
+            run(["systemctl", "--user", "stop", *services])
         run([*compose, "stop"])
     else:
         run([*compose, "ps"])
-        run(["systemctl", "--user", "status", "local-observability-collect.timer", "--no-pager"])
+        timers = installed_collectors("timer", environment)
+        if timers:
+            run(["systemctl", "--user", "status", *timers, "--no-pager"])
 
 
 if __name__ == "__main__":

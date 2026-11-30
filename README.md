@@ -1893,8 +1893,9 @@ Neither procedure clears the notification history. To hide the badge again, reru
 
 ### Local service dashboards
 
-The local Grafana dashboard starts with Codex Monitor and can accept other custom service
-collectors. Open [Codex Monitor](http://127.0.0.1:3005/d/codex-monitor/codex-monitor) to see the
+Open [Services overview](http://127.0.0.1:3005/d/local-services/servicos-locais) for the documented
+workstation services, then click a group for execution and query details. Open
+[Codex Monitor](http://127.0.0.1:3005/d/codex-monitor/codex-monitor) to see the
 queue, current failures, completed reviews per MR/reviewer, earlier failed attempts and monitor
 health. Viewing does not require a login. Grafana, Prometheus and the query API listen on loopback.
 They complement the existing [host performance monitoring](#historical-performance-monitoring).
@@ -1906,6 +1907,17 @@ launches reviews, changes registrations or acknowledges alerts. Desktop alerts r
 The collector samples every minute; Grafana refreshes every 30 seconds. The underlying monitor
 normally consolidates native execution on its existing 15-minute schedule.
 
+The independent [workstation collector](scripts/service_observations.py) observes user/system
+units for SSH checks, clock checks, Mattermost/screen monitoring, disk/SMART alerts, memory/swap,
+incident capture/retention, core dumps, GitLab MCP, TeamViewer, Docker maintenance, keyring and
+host/dashboard collectors. It queries the existing local HTTP endpoints and the public core-dump
+summary where available. A running process does not prove a successful check: execution results
+and functional evidence appear separately. Inactive oneshot services with active timers and
+successful periodic restart waits are normal. Disabled and missing services are shown explicitly;
+collection never enables, restarts or repairs them. Hardware health, protected incident contents,
+clock records and individual maintenance actions are not inferred from process status. Screen
+state, notification contents, journals, command arguments and core identities are not exported.
+
 Install or update and start the stack using the existing Docker/Compose and Poetry tools:
 
 ```bash
@@ -1915,7 +1927,8 @@ python3 ~/scripts/start_local_observability.py start
 ```
 
 The [launcher](scripts/start_local_observability.py) builds the images, creates private settings
-under `~/.config/local-observability/`, installs the collector's user units and starts the stack.
+under `~/.config/local-observability/`, installs both collectors' user services/timers and starts
+the stack. `local-observability-collect.timer` and `local-service-observations.timer` run independently.
 It preserves existing settings and refuses to overwrite operator-edited installed units. After
 reviewing a changed unit, copy that specific file from `scripts/install/systemd/user/` to
 `~/.config/systemd/user/`, reload the user manager, and repeat startup. Docker restores running
@@ -1953,8 +1966,9 @@ paths are display labels. Session IDs remain in tables;
 errors are exported only as operational categories. Full native finals, questions and arbitrary
 health/job error text stay in the private monitor records.
 
-An unsuccessful or stale collector is explicitly reported. The API keeps last known tables for
-investigation but stops exporting their business metrics once stale; Grafana's freshness indicator
+An unsuccessful or stale collector is explicitly reported. Codex tables retain last known data for
+investigation; workstation tables clear expired execution evidence. The API stops exporting domain
+metrics once stale. Grafana's freshness indicator
 must be checked before interpreting old values. Monitor-cycle freshness is shown separately, using
 the current boot and the monitor checker's monotonic health validation. Its expected cycle defaults
 to the installed timer cadence,
@@ -1967,11 +1981,17 @@ For diagnosis:
 set -euo pipefail
 python3 ~/scripts/start_local_observability.py status
 journalctl --user -u local-observability-collect.service -n 50 --no-pager
+journalctl --user -u local-service-observations.service -n 50 --no-pager
 curl --fail http://127.0.0.1:3011/api/v1/services
 ```
 
 The API exposes `/api/v1/services`, `/api/v1/services/{service}/status`,
-`/api/v1/services/{service}/tables/{table}` and `/metrics`. Start a future collector by exporting
+`/api/v1/services/{service}/tables/{table}` and `/metrics`. The `custom-services` source includes
+`summary`, `groups`, `units`, `probes` and `sources`; `?group=` accepts a group ID or display name.
+Its tables become unknown and domain metrics disappear when stale or from a previous boot.
+Prometheus records unit states, automatic restarts, observed exit results and bounded public
+probe values. These are sampled observations, not a complete execution/event log.
+Start a future collector by exporting
 its own named snapshot with the same versioned envelope as `observability.py`: collection status,
 success timestamp, freshness threshold and named row tables. Its JSON tables and source freshness
 appear through the same API without adding another web server. Add its dashboard/data source
@@ -1986,7 +2006,7 @@ set -euo pipefail
 python3 ~/scripts/start_local_observability.py stop
 ```
 
-For removal, stop it first, remove its two installed collector units and reload the user manager.
+For removal, stop it first, remove both installed collector services/timers and reload the user manager.
 Run Compose `down` using the private `compose.env` and the `scripts/local-observability/` project
 directory to remove only this stack's stopped containers/network. Keep its volumes, private
 configuration and observation ledger unless deliberately discarding their history. Existing

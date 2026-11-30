@@ -9,7 +9,7 @@ RUN poetry install --only observability --no-root --no-interaction
 FROM ${PYTHON_IMAGE} AS api
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /build/.venv /opt/venv
-COPY observability.py /app/observability.py
+COPY observability.py service_observations.py /app/
 WORKDIR /app
 USER 10001:10001
 CMD ["/opt/venv/bin/python", "-m", "uvicorn", "observability:create_app", "--factory", "--ws", "none", "--host", "0.0.0.0", "--port", "8080"]
