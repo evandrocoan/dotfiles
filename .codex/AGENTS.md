@@ -357,11 +357,15 @@ for it or when the content is not intended for direct copying.
 
 ## Git authorization
 
-The user owns Git state. Unless the user explicitly requests a commit, pull
-request, or merge request, use only read-only Git operations. Editing files does
-not authorize staging, unstaging, branch changes, resets, commits, pushes, or any
-other Git-state mutation. Do not change the index to reconcile or tidy it, even
-for files this agent created or previously staged.
+The user owns Git state. Whenever an authorized task changes files in a Git
+repository, stage the verified changes in scope and create a local commit as
+part of completing the task. Authorization to edit covers this scoped staging
+and commit. Follow the repository's commit conventions and preserve pre-existing
+staged changes and unrelated work.
+
+Require separate authorization for Git-state changes beyond this scoped staging
+and commit, including pushes, branch changes, resets, and history rewrites.
+Do not change the index merely to reconcile or tidy it.
 
 Treat the user's requested Git outcome as authorization for its routine,
 in-scope steps. Opening a pull request or merge request includes creating a
