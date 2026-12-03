@@ -32,10 +32,11 @@ def desktop(tmp_path, monkeypatch):
     monkeypatch.setenv('LOCKER_UID', str(os.getuid()))
     monkeypatch.setenv('LOCKER_MODE', 'light')
     monkeypatch.setenv('LOCKER_ACTIVE', 'false')
+    monkeypatch.setenv('LOCKER_ACTIVE_DELAY', '0')
     monkeypatch.setenv('LOCKER_LOCKED', 'no')
     monkeypatch.setenv('LOCKER_DISPLAY', ':9')
     monkeypatch.setenv('LOCKER_XOUTPUT', 'xscreensaver-command: screen non-blanked since Sun Nov 29 20:00:00 2026')
-    fake = '''import json, os, sys
+    fake = '''import json, os, sys, time
 from pathlib import Path
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -52,6 +53,7 @@ if name == 'gdbus':
     elif 'org.freedesktop.DBus.GetConnectionUnixProcessID' in args:
         print('(uint32 '+os.environ['LOCKER_PID']+',)')
     elif 'org.freedesktop.ScreenSaver.GetActive' in args:
+        time.sleep(float(os.environ['LOCKER_ACTIVE_DELAY']))
         if mode == 'light-error':
             print('Light Locker disappeared', file=sys.stderr); sys.exit(1)
         print('('+os.environ['LOCKER_ACTIVE']+',)')
@@ -183,24 +185,22 @@ def test_query_deadline_is_bounded(desktop, monkeypatch):
         monitor.screen_query(['gdbus'], time.monotonic()+.1)
 
 
-def test_real_http_route_and_notification_isolation(desktop):
+@pytest.mark.parametrize('query_delay', ['0', '0.4'])
+def test_real_http_route_and_notification_isolation(desktop, monkeypatch, query_delay):
+    monkeypatch.setenv('LOCKER_ACTIVE_DELAY', query_delay)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1',0));listener.listen(16)
         port=listener.getsockname()[1]
         process=subprocess.Popen([sys.executable,'-m','uvicorn','monitor_screen_lock:app','--ws','none',
             '--fd',str(listener.fileno()),'--log-level','warning'],cwd=Path(monitor.__file__).parent,
-            pass_fds=(listener.fileno(),),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            pass_fds=(listener.fileno(),))
     base='http://127.0.0.1:'+str(port)
     try:
-        deadline=time.monotonic()+10
-        while True:
-            try:
-                with urllib.request.urlopen(base+'/screen-status',timeout=.3) as response:
-                    result=json.load(response)
-                break
-            except OSError:
-                if process.poll() is not None or time.monotonic()>=deadline:
-                    raise RuntimeError('HTTP server did not start')
+        # The inherited listener queues this request until Uvicorn finishes startup.
+        with urllib.request.urlopen(base+'/mattermost/notifications',timeout=10) as response:
+            assert json.load(response)=={'state':'unknown','sources':0}
+        with urllib.request.urlopen(base+'/screen-status',timeout=3) as response:
+            result=json.load(response)
         assert result=={'status':'unlocked','raw_output':'light-locker: active=false, locked=false'}
         # Fail the selected provider after startup; notification reads must remain available.
         (desktop[0]/'gdbus').unlink()
@@ -212,5 +212,5 @@ def test_real_http_route_and_notification_isolation(desktop):
             assert json.load(response)=={'state':'unknown','sources':0}
     finally:
         process.terminate()
-        stdout,stderr=process.communicate(timeout=10)
-        assert process.returncode in (0,-15), (stdout,stderr)
+        process.wait(timeout=10)
+        assert process.returncode in (0,-15)
