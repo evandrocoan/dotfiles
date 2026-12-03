@@ -12,6 +12,8 @@ import types
 
 import pytest
 
+from test_codex_gitlab_queue import flow, module
+
 CLI = Path(os.environ.get('CODEX_MONITOR_TEST_CLI',
     Path(__file__).resolve().parents[2] / '.local/bin/codex-session-stats'))
 
@@ -135,6 +137,9 @@ async def handler(connection):
   if 'id' not in request: continue
   if request['method']=='initialize': result={'codexHome':os.environ['CODEX_HOME']}
   elif request['method']=='config/read': result={'config':tomllib.loads((Path(os.environ['CODEX_HOME'])/'config.toml').read_text())}
+  elif request['method']=='thread/turns/list':
+   with Path(sys.argv[1]+'.calls').open('a') as stream: stream.write(json.dumps(request)+'\\n')
+   result=json.loads(Path(sys.argv[1]+'.turns').read_text())[request['params'].get('cursor','')]
   else: raise AssertionError('unexpected RPC '+request['method'])
   await connection.send(json.dumps({'id':request['id'],'result':result}))
 async def main():
@@ -157,6 +162,8 @@ asyncio.run(main())
             process.terminate(); process.wait(timeout=5)
             process.stdin.close(); process.stdout.close(); process.stderr.close()
             endpoint.unlink(missing_ok=True)
+            Path(str(endpoint)+'.calls').unlink(missing_ok=True)
+            Path(str(endpoint)+'.turns').unlink(missing_ok=True)
             if tools.exists():
                 tools.rmdir()
 
@@ -1391,6 +1398,299 @@ def assert_unlocked(*paths):
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def queued_review(launcher, config, reviewer, *, delivery='accepted'):
+    queue = launcher['support']()['MonitorQueue'](config)
+    try:
+        queue.enqueue(11, 82, source_key='11:82:code:one', kind='code', head='a' * 40,
+                      source={'origin': 'automatic'}, context={'head': 'a' * 40}, reviewers=[reviewer])
+        job = queue.reserve({11})
+        stage = queue.stage_start(job, reviewer, 'registered review input',
+                                  session='11111111-1111-4111-8111-111111111111')
+        job['workspace'] = {'cwd': str(Path(config['codex_home']).parent), 'project_id': None}
+        stage['delivery'] = delivery
+        if reviewer == 'codex':
+            stage['turn_id'] = '22222222-2222-4222-8222-222222222222'
+        queue.save(job)
+        return job, stage
+    finally:
+        queue.close()
+
+
+def claude_execution(launcher, monkeypatch, config, job, stage, *, status='failed'):
+    """Real manifest/receipt validation with only systemd observations substituted."""
+    support = launcher['support']()
+    identity = {'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                'manager': '123', 'root': '/user.slice/user-1000.slice/user@1000.service'}
+    unit = 'codex-mr-claude-' + stage['id'] + '.service'
+    group = identity['root'] + '/app.slice/' + unit
+    invocation = 'a' * 32
+    root = Path(config['queue_file']).parent / 'executions' / stage['id']
+    root.mkdir(mode=0o700, parents=True)
+    manifest = {'stage': stage['id'], 'session': stage['session'],
+                'input_digest': support['monitor_digest'](stage['input']),
+                'cwd': job['workspace']['cwd'], 'unit': unit, 'identity': identity,
+                'cgroup': group, 'input_transport': 'stdin-v1'}
+    for name, value in (('manifest.json', json.dumps(manifest)), ('stdin', stage['input']),
+                        ('stdout', 'quota failure'), ('stderr', '')):
+        (root / name).write_text(value)
+        (root / name).chmod(0o600)
+    receipt = {'manifest_digest': support['monitor_digest']((root / 'manifest.json').read_text()),
+               'invocation': invocation, 'identity': identity, 'cgroup': group,
+               'result': 'exit-code', 'exit_code': 'exited', 'exit_status': '1'}
+    (root / 'receipt.json').write_text(json.dumps(receipt))
+    (root / 'receipt.json').chmod(0o600)
+    stage.update(unit=unit, service_identity=identity,
+                 manifest_digest=receipt['manifest_digest'])
+    if stage['delivery'] == 'accepted':
+        stage['invocation'] = invocation
+    queue = support['MonitorQueue'](config)
+    try:
+        queue.save(job)
+    finally:
+        queue.close()
+    calls = []
+    def systemd(config, arguments):
+        calls.append(arguments)
+        assert arguments[:3] == ['systemctl', '--user', 'show']
+        if arguments[3].startswith('--property='):
+            return 'ControlGroup=' + identity['root'] + '\nUserspaceTimestampMonotonic=123\n'
+        assert arguments[3] == unit
+        return ('LoadState=loaded\nActiveState=' + status + '\nInvocationID=' + invocation
+                + '\nControlGroup=' + group + '\nResult=exit-code\n')
+    monkeypatch.setitem(support['mq_print_execution'].__globals__, 'mq_service_command', systemd)
+    monkeypatch.setitem(support['mq_print_execution'].__globals__, 'mq_cgroup_empty',
+                        lambda observed: observed == group and status != 'active')
+    return root, calls
+
+
+@pytest.mark.parametrize('delivery', ['accepted', 'sending'])
+def test_stop_accepts_stale_running_claude_after_authenticated_failure(
+        launcher, independent, monkeypatch, delivery):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'claude', delivery=delivery)
+    root, calls = claude_execution(launcher, monkeypatch, config, job, stage)
+    assert stage['turn_id'] is None
+    assert ('invocation' in stage) == (delivery == 'accepted')
+    before = Path(config['queue_file']).read_bytes()
+    evidence = {p.name: p.read_bytes() for p in root.iterdir()}
+    manager, record = fake_native_manager(config, process, runtime)
+    result = launcher['monitor_stop_server'](config, manager)
+    assert result['status'] == 'stopped' and result['interrupted'] == []
+    assert process.wait(timeout=5) is not None
+    assert json.loads(record.read_text())['locks'] == {'launch': True, 'gui': True, 'work': True}
+    assert calls and Path(config['queue_file']).read_bytes() == before
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == evidence
+    assert_unlocked(runtime / 'launch.lock', runtime / 'gui.lock', Path(config['queue_file']).parent / 'work.lock')
+
+
+@pytest.mark.parametrize('acknowledged', [False, True])
+def test_stop_observes_real_unissued_claude_preparation(launcher, flow, monkeypatch, tmp_path, acknowledged):
+    f = flow
+    f.q.enqueue(11, 82, source_key='code:prepared', kind='code', head='a' * 40,
+                source={'origin': 'automatic', 'head': 'a' * 40}, context=f.context)
+    service = f.m['mq_service_command']
+    def not_issued(config, arguments):
+        if arguments[0] == 'systemd-run':
+            raise f.m['MonitorCycleYield']('no service command was issued', issued=False)
+        return service(config, arguments)
+    monkeypatch.setitem(f.m, 'mq_service_command', not_issued)
+    with pytest.raises(f.m['MonitorCycleYield'], match='no service command was issued'):
+        f.step()
+    job = f.q.jobs('running')[0]
+    stage = job['stages'][-1]
+    assert stage['delivery'] == 'prepared' and stage['unit'] and stage['manifest_digest']
+    assert not stage.get('invocation') and stage['turn_id'] is None
+    assert f.launched == [] and f.service.units == {}
+    if acknowledged:
+        stage['invocation'] = 'a' * 32
+        f.q.save(job)
+    before = f.q.job(job['id'])
+    root = Path(f.config['queue_file']).parent / 'executions' / stage['id']
+    artifacts = {p.name: p.read_bytes() for p in root.iterdir()}
+    monkeypatch.setitem(launcher['server_active_use'].__globals__, 'support', lambda: f.m)
+    runtime = tmp_path / 'runtime'
+    runtime.mkdir(mode=0o700)
+    held = []
+    try:
+        blockers = launcher['server_active_use'](f.config, runtime, held, {})
+        if acknowledged:
+            assert len(blockers) == 1 and 'execution state unknown' in blockers[0]
+        else:
+            assert blockers == []
+    finally:
+        for descriptor in held:
+            os.close(descriptor)
+    assert f.q.job(job['id']) == before
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == artifacts
+
+
+@pytest.mark.parametrize('failure', ['active', 'receipt-identity', 'missing-evidence'])
+def test_stop_preserves_active_or_unknown_claude_execution(
+        launcher, independent, monkeypatch, failure):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'claude')
+    root, calls = claude_execution(launcher, monkeypatch, config, job, stage,
+                                  status='active' if failure == 'active' else 'inactive')
+    expected = 'review in progress' if failure == 'active' else 'execution state unknown'
+    if failure == 'receipt-identity':
+        receipt = json.loads((root / 'receipt.json').read_text())
+        receipt['manifest_digest'] = 'wrong-execution'
+        (root / 'receipt.json').write_text(json.dumps(receipt))
+    elif failure == 'missing-evidence':
+        (root / 'receipt.json').unlink()
+    before = Path(config['queue_file']).read_bytes()
+    manager, record = fake_native_manager(config, process, runtime)
+    with pytest.raises(RuntimeError, match=expected):
+        launcher['monitor_stop_server'](config, manager)
+    assert calls and process.poll() is None and not record.exists()
+    assert Path(config['queue_file']).read_bytes() == before
+
+
+@pytest.mark.parametrize('independent', ['rpc'], indirect=True)
+@pytest.mark.parametrize('status', ['completed', 'failed', 'interrupted'])
+def test_stop_accepts_exact_terminal_codex_turn_without_app_tools(
+        launcher, independent, status):
+    config, _, process, runtime, home = independent
+    config = stop_config(config, max_history_pages=3)
+    job, stage = queued_review(launcher, config, 'codex')
+    settings = home / 'config.toml'
+    settings.write_text(settings.read_text().replace('enabled=true', 'enabled=false'))
+    (runtime / 'ready.json').unlink()
+    responses = {'': {'data': [{'id': 'another-turn', 'status': 'inProgress'}], 'nextCursor': 'older'},
+                 'older': {'data': [{'id': stage['turn_id'], 'status': status}], 'nextCursor': None}}
+    Path(config['socket'] + '.turns').write_text(json.dumps(responses))
+    before = Path(config['queue_file']).read_bytes()
+    manager, record = fake_native_manager(config, process, runtime)
+    result = launcher['monitor_stop_server'](config, manager)
+    assert result['status'] == 'stopped' and result['interrupted'] == []
+    assert process.wait(timeout=5) is not None
+    calls = [json.loads(line) for line in Path(config['socket'] + '.calls').read_text().splitlines()]
+    assert [(c['method'], c['params']) for c in calls] == [
+        ('thread/turns/list', {'threadId': stage['session'], 'limit': 100,
+                              'itemsView': 'notLoaded', 'sortDirection': 'desc'}),
+        ('thread/turns/list', {'threadId': stage['session'], 'limit': 100,
+                              'itemsView': 'notLoaded', 'sortDirection': 'desc', 'cursor': 'older'})]
+    assert json.loads(record.read_text())['locks']['work'] is True
+    assert Path(config['queue_file']).read_bytes() == before
+    assert not (runtime / 'ready.json').exists()
+
+
+@pytest.mark.parametrize('independent', ['rpc'], indirect=True)
+@pytest.mark.parametrize('failure', ['active', 'missing', 'ambiguous', 'status', 'unacknowledged'])
+def test_stop_preserves_active_or_unknown_codex_execution(launcher, independent, failure):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config, max_history_pages=3)
+    job, stage = queued_review(launcher, config, 'codex')
+    turn = {'id': stage['turn_id'], 'status': 'inProgress' if failure == 'active' else 'completed'}
+    turns = [turn]
+    if failure == 'missing': turns = [{'id': 'another-turn', 'status': 'completed'}]
+    elif failure == 'ambiguous': turns.append(turn.copy())
+    elif failure == 'status': turn['status'] = 'unexpected'
+    elif failure == 'unacknowledged':
+        stage.update(turn_id=None, delivery='sending')
+        queue = launcher['support']()['MonitorQueue'](config)
+        try: queue.save(job)
+        finally: queue.close()
+    Path(config['socket'] + '.turns').write_text(json.dumps({'': {'data': turns, 'nextCursor': None}}))
+    before = Path(config['queue_file']).read_bytes()
+    manager, record = fake_native_manager(config, process, runtime)
+    expected = 'review in progress' if failure == 'active' else 'execution state unknown'
+    with pytest.raises(RuntimeError, match=expected):
+        launcher['monitor_stop_server'](config, manager)
+    assert process.poll() is None and not record.exists()
+    assert Path(config['queue_file']).read_bytes() == before
+
+
+@pytest.mark.parametrize('state', ['prepared', 'failed', 'succeeded'])
+def test_stop_accepts_running_job_without_issued_review(launcher, independent, state):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'codex', delivery='prepared')
+    stage.update(state='running' if state == 'prepared' else state, turn_id=None)
+    queue = launcher['support']()['MonitorQueue'](config)
+    try: queue.save(job)
+    finally: queue.close()
+    before = Path(config['queue_file']).read_bytes()
+    manager, record = fake_native_manager(config, process, runtime)
+    result = launcher['monitor_stop_server'](config, manager)
+    assert result['status'] == 'stopped' and result['interrupted'] == []
+    assert process.wait(timeout=5) is not None and record.exists()
+    assert Path(config['queue_file']).read_bytes() == before
+
+
+@pytest.mark.parametrize('failure', ['missing-stages', 'state', 'delivery', 'reviewer', 'prepared-issued'])
+def test_stop_blocks_malformed_review_state(launcher, independent, failure):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'codex')
+    if failure == 'missing-stages': del job['stages']
+    elif failure == 'state': stage['state'] = 'unexpected'
+    elif failure == 'delivery': stage['delivery'] = 'unexpected'
+    elif failure == 'reviewer': stage['reviewer'] = 'unexpected'
+    elif failure == 'prepared-issued': stage['delivery'] = 'prepared'
+    queue = launcher['support']()['MonitorQueue'](config)
+    try: queue.save(job)
+    finally: queue.close()
+    manager, record = fake_native_manager(config, process, runtime)
+    with pytest.raises(RuntimeError, match='execution state unknown'):
+        launcher['monitor_stop_server'](config, manager)
+    assert process.poll() is None and not record.exists()
+
+
+def test_stop_excludes_consumer_dispatch_through_native_exit(launcher, independent, monkeypatch):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'claude')
+    _, calls = claude_execution(launcher, monkeypatch, config, job, stage)
+    support = launcher['support']()
+    dispatched = []
+    monkeypatch.setitem(support['mq_consume'].__globals__, 'mq_consume_locked',
+                        lambda config, queue: dispatched.append(True))
+    run = subprocess.run
+    manager, record = fake_native_manager(config, process, runtime)
+    def stop(arguments, **kwargs):
+        if arguments == [str(manager), 'app-server', 'daemon', 'stop']:
+            assert support['mq_consume'](config, None) is False
+            assert dispatched == []
+        return run(arguments, **kwargs)
+    monkeypatch.setattr(subprocess, 'run', stop)
+    assert launcher['monitor_stop_server'](config, manager)['status'] == 'stopped'
+    assert process.wait(timeout=5) is not None and record.exists() and calls
+    assert dispatched == []
+
+
+def test_stop_does_not_probe_review_while_consumer_holds_work_lock(launcher, independent):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    queued_review(launcher, config, 'codex')
+    manager, record = fake_native_manager(config, process, runtime)
+    lock = launcher['support']()['mq_lock'](config, 'work')
+    try:
+        with pytest.raises(RuntimeError, match='review consumer is working') as refused:
+            launcher['monitor_stop_server'](config, manager)
+        assert 'execution state unknown' not in str(refused.value)
+        assert process.poll() is None and not record.exists()
+    finally:
+        os.close(lock)
+
+
+@pytest.mark.parametrize('status', ['active', 'inactive'])
+def test_force_stop_reports_active_or_unknown_review(launcher, independent, monkeypatch, status):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    job, stage = queued_review(launcher, config, 'claude')
+    root, _ = claude_execution(launcher, monkeypatch, config, job, stage, status=status)
+    (root / 'receipt.json').unlink()
+    manager, record = fake_native_manager(config, process, runtime)
+    result = launcher['monitor_stop_server'](config, manager, force=True)
+    assert result['status'] == 'stopped' and process.wait(timeout=5) is not None
+    expected = 'review in progress' if status == 'active' else 'execution state unknown'
+    assert len(result['interrupted']) == 1 and expected in result['interrupted'][0]
+    assert record.exists()
+
+
 @pytest.mark.parametrize('app_tools_enabled', [True, False])
 def test_stop_uses_native_manager_and_waits_for_authenticated_server_exit(
         launcher, independent, app_tools_enabled):
@@ -1449,21 +1749,21 @@ def live_identity(launcher, *, retired=False):
     return child, identity
 
 
-@pytest.mark.parametrize('use', ['review', 'consumer', 'unreadable-queue', 'gui', 'gui-startup', 'stale-gui',
+@pytest.mark.parametrize('use', ['reserved-review', 'consumer', 'unreadable-queue', 'gui', 'gui-startup', 'stale-gui',
                                  'reused-pid-gui'])
 def test_stop_refuses_active_use_unless_forced(launcher, independent, use):
     import fcntl
     config, _, process, runtime, _ = independent
     config = stop_config(config)
     manager, record = fake_native_manager(config, process, runtime)
-    held, child, expected = [], None, None
+    held, child, expected = [], None, []
     try:
-        if use == 'review':
+        if use == 'reserved-review':
             queue = launcher['support']()['MonitorQueue'](config)
             try:
                 queue.enqueue(11, 82, source_key='11:82:code:one', kind='code', head='a' * 40,
                               source={'native_input': 'one'}, context={'head': 'a' * 40})
-                expected = [f'GitLab review in progress (MR !82, job {queue.reserve({11})["id"]})']
+                queue.reserve({11})
             finally:
                 queue.close()
         elif use == 'consumer':
@@ -1493,7 +1793,7 @@ def test_stop_refuses_active_use_unless_forced(launcher, independent, use):
             assert process.poll() is None and not record.exists()
         result = launcher['monitor_stop_server'](config, manager, force=bool(expected))
         assert result['status'] == 'stopped' and process.wait(timeout=5) is not None
-        if use == 'review':
+        if use == 'reserved-review':
             assert json.loads(record.read_text())['locks'] == {'launch': True, 'gui': True, 'work': True}
         if isinstance(expected, str):
             assert len(result['interrupted']) == 1 and result['interrupted'][0].startswith(expected)

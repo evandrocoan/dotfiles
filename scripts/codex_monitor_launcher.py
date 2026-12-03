@@ -485,20 +485,21 @@ def websockets_connect():
                            'run poetry install --with monitor-tools.') from error
 
 
-async def native_rpc(config, methods, *, unpublished=None):
+async def native_rpc(config, methods, *, unpublished=None, require_tools=True):
     # One deadline includes handshake, sends and every requested response. Notifications
     # cannot extend verification indefinitely while the launch coordinator is held.
-    return await asyncio.wait_for(_native_rpc(config, methods, unpublished=unpublished),
+    return await asyncio.wait_for(_native_rpc(config, methods, unpublished=unpublished,
+                                            require_tools=require_tools),
                                   config['native_timeout'])
 
 
-async def _native_rpc(config, methods, *, unpublished=None):
+async def _native_rpc(config, methods, *, unpublished=None, require_tools=True):
     connect = websockets_connect()
     owner = unpublished or monitor_shared_owner(config)
     def verify(connection):
         import socket
         import struct
-        current = native_owner(config) if unpublished else monitor_shared_owner(config)
+        current = native_owner(config, require_tools=require_tools) if unpublished else monitor_shared_owner(config)
         if current != owner:
             raise RuntimeError('The server changed during communication.')
         peer = connection.transport.get_extra_info('socket')
@@ -694,7 +695,58 @@ def recorded_process_live(identity):
         return False
 
 
-def server_active_use(config, runtime, held):
+def review_execution_active(config, owner, job, stage):
+    """Observe only the registered execution; queue settlement remains the consumer's job."""
+    if stage['reviewer'] not in {'claude', 'codex'}:
+        raise RuntimeError('unknown reviewer')
+    if stage['delivery'] == 'prepared':
+        # Claude prepares its manifest before submission; an unissued command can
+        # leave those files registered when the consumer yields its cycle.
+        if (stage.get('turn_id') or stage.get('invocation') or stage['reviewer'] == 'codex'
+                and any(stage.get(key) for key in ('unit', 'manifest_digest'))):
+            raise RuntimeError('prepared review has issued execution evidence')
+        return False
+    if stage['delivery'] not in {'sending', 'accepted'}:
+        raise RuntimeError('unknown review delivery state')
+    if stage['reviewer'] == 'claude':
+        observed = support()['mq_print_execution'](support()['mq_workspace_config'](config, job), stage)
+        if observed.get('unknown'):
+            raise RuntimeError('Claude execution termination is unproven')
+        return not observed['terminal']
+    if not all(isinstance(stage.get(key), str) and stage[key] for key in ('session', 'turn_id')):
+        raise RuntimeError('Codex execution has no acknowledged session and turn')
+
+    async def observe():
+        cursor = None
+        for _ in range(config['max_history_pages']):
+            params = {'threadId': stage['session'], 'limit': 100,
+                      'itemsView': 'notLoaded', 'sortDirection': 'desc'}
+            if cursor is not None:
+                params['cursor'] = cursor
+            page, = await native_rpc(config, [('thread/turns/list', params)],
+                                     unpublished=owner, require_tools=False)
+            if (not isinstance(page, dict) or not isinstance(page.get('data'), list)
+                    or 'nextCursor' not in page or any(not isinstance(row, dict) for row in page['data'])):
+                raise RuntimeError('invalid Codex execution history')
+            matches = [row for row in page['data'] if row.get('id') == stage['turn_id']]
+            if len(matches) > 1:
+                raise RuntimeError('ambiguous Codex turn identity')
+            if matches:
+                status = matches[0].get('status')
+                if status not in {'inProgress', 'completed', 'failed', 'interrupted'}:
+                    raise RuntimeError('unknown Codex turn status')
+                return status == 'inProgress'
+            cursor = page['nextCursor']
+            if cursor is None:
+                break
+            if not isinstance(cursor, str) or not cursor:
+                raise RuntimeError('invalid Codex execution history cursor')
+        raise RuntimeError('registered Codex turn was not found within the history bound')
+
+    return asyncio.run(asyncio.wait_for(observe(), config['native_timeout']))
+
+
+def server_active_use(config, runtime, held, owner):
     """Hold the GUI and review-consumer locks; describe what a stop would interrupt, unknown counts as in use."""
     import fcntl
     active = []
@@ -721,13 +773,28 @@ def server_active_use(config, runtime, held):
                 held.append(support()['mq_lock'](config, 'work'))
             except BlockingIOError:
                 active.append('GitLab review consumer is working')
+                return active
         if Path(config['queue_file']).exists():
             queue = support()['MonitorQueue'](config, readonly=True)
             try:
                 running = queue.jobs('running')
             finally:
                 queue.close()
-            active.extend(f'GitLab review in progress (MR !{job["iid"]}, job {job["id"]})' for job in running)
+            for job in running:
+                label = f'(MR !{job["iid"]}, job {job["id"]})'
+                try:
+                    stages = job['stages']
+                    if (not isinstance(stages, list) or any(not isinstance(stage, dict)
+                            or stage.get('state') not in {'running', 'succeeded', 'failed'} for stage in stages)):
+                        raise RuntimeError('invalid review stages')
+                    executing = [stage for stage in stages if stage['state'] == 'running']
+                    if len(executing) > 1 or executing and executing[0] != stages[-1]:
+                        raise RuntimeError('invalid running review stage order')
+                    if executing and review_execution_active(config, owner, job, executing[0]):
+                        active.append('GitLab review in progress ' + label)
+                except Exception as error:
+                    active.append('GitLab review execution state unknown ' + label + ': '
+                                  + type(error).__name__ + ': ' + str(error))
     except Exception as error:
         active.append('GitLab review queue state unknown: ' + type(error).__name__ + ': ' + str(error))
     return active
@@ -764,7 +831,7 @@ def monitor_stop_server(config, codex, *, force=False):
                              + server_stop_instructions(config))
                 raise RuntimeError(text) from error
         owner = authenticated()
-        active = server_active_use(config, runtime, held)
+        active = server_active_use(config, runtime, held, owner)
         if active and not force:
             raise RuntimeError('The server is in use and was not stopped:\n- ' + '\n- '.join(active)
                                + '\nClose these clients or wait for the review to finish, '
