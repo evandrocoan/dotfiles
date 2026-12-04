@@ -20,6 +20,7 @@ To debug any ShellScript, just add `set -x` after the shell bang: https://stacko
         - [Desktop alerts for monitor failures](#desktop-alerts-for-monitor-failures)
     - [Build and install Codex from the fork](#build-and-install-codex-from-the-fork)
     - [Shared GitLab MCP](#shared-gitlab-mcp)
+    - [Mattermost MCP](#mattermost-mcp)
     - [Codex VS Code history patch](#codex-vs-code-history-patch)
     - [Codex VS Code first-run patch](#codex-vs-code-first-run-patch)
     - [Codex VS Code empty-tab header patch](#codex-vs-code-empty-tab-header-patch)
@@ -1366,6 +1367,119 @@ service with `docker compose -p gitlab-mcp-shared down` from the fork directory.
 must not target unrelated legacy containers. Backups contain credentials: retain them privately
 only as long as rollback is required.
 
+
+### Mattermost MCP
+
+The fork in [`scripts/mcp-server-mattermost/`](scripts/mcp-server-mattermost/) supplies the
+Mattermost API tools. Codex starts a local Docker container over stdio when it connects; no
+listening port or service installation on the Mattermost server is needed. The installed client
+configuration restricts the tools to reading and searching. Authentication uses your own
+Mattermost session, including a session obtained through GitLab sign-in; it does not require a
+personal access token or an administrator account.
+
+Requirements: Docker access, the Codex CLI, Python 3.11 or newer, and network access from the
+container to your Mattermost server. Initialize the submodule at the revision recorded by these
+dotfiles and build its [Dockerfile](scripts/mcp-server-mattermost/Dockerfile):
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd ~
+git submodule update --init -- scripts/mcp-server-mattermost
+MATTERMOST_MCP_REVISION="$(git -C scripts/mcp-server-mattermost rev-parse HEAD)"
+docker build \
+    --label "org.opencontainers.image.revision=${MATTERMOST_MCP_REVISION}" \
+    --label org.opencontainers.image.source=https://github.com/evandroforks/mcp-server-mattermost \
+    -t "local/mcp-server-mattermost:${MATTERMOST_MCP_REVISION:0:12}" \
+    scripts/mcp-server-mattermost
+install -d -m 0700 ~/.config/mattermost-mcp
+```
+
+For a new Codex installation, register the built image with the following command. Existing
+installations should retain their `mattermost` entry and only update its image pin when rebuilding.
+This stdio setup uses the immutable local image ID returned by Docker; it is a locally built image,
+not the published repository digest required by the shared GitLab service above.
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+MATTERMOST_MCP_REVISION="$(git -C "$HOME/scripts/mcp-server-mattermost" rev-parse HEAD)"
+MATTERMOST_MCP_IMAGE_ID="$(docker image inspect --format '{{.Id}}' \
+    "local/mcp-server-mattermost:${MATTERMOST_MCP_REVISION:0:12}")"
+codex mcp add mattermost -- docker run --rm -i --init --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --memory=512m --memory-swap=2g --pids-limit=64 \
+    --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m --no-healthcheck \
+    --env-file="$HOME/.config/mattermost-mcp/mattermost.env" \
+    "$MATTERMOST_MCP_IMAGE_ID"
+```
+
+Before reconnecting Codex, edit the generated `[mcp_servers.mattermost]` section in
+`~/.codex/config.toml`: retain its generated `command` and `args`, and add the following overlay.
+Keep unrelated MCP entries and approval settings intact. The explicit tool selection limits this
+installation to read operations even though the upstream server also exposes writes.
+
+```toml
+enabled = false
+startup_timeout_sec = 30
+tool_timeout_sec = 60
+enabled_tools = [
+    "list_bookmarks", "get_channel", "get_channel_by_name", "get_channel_members",
+    "list_my_channels", "list_public_channels", "get_file_info", "get_file_link",
+    "get_channel_messages", "search_messages", "get_reactions", "get_thread",
+    "get_team", "get_team_members", "list_teams", "get_me", "get_user",
+    "get_user_by_username", "get_user_status", "search_users",
+]
+```
+
+Keep the Codex configuration mode 600. The server stays disabled until the session helper validates
+your account. Sign in to Mattermost normally in your browser, completing GitLab authentication if
+applicable. In Chrome/Edge, open Developer Tools → Application → Cookies; in Firefox, use
+Storage → Cookies. Select your **Mattermost** origin and copy the value of `MMAUTHTOKEN`, not a
+GitLab cookie or the complete `Cookie` header.
+
+The tracked [session helper](.config/mattermost-mcp/set-session.py) prompts without echoing the
+cookie. For the first setup, supply your own server URL:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+chmod 600 ~/.codex/config.toml
+python3 ~/.config/mattermost-mcp/set-session.py --url https://mattermost.example.com
+```
+
+Replace the example URL with the address you use in the browser. Prefer HTTPS: with an HTTP URL,
+the session token crosses the connection to Mattermost without encryption. The helper checks
+`/api/v4/users/me`, saves the accepted session in `~/.config/mattermost-mcp/mattermost.env` with
+mode 600, and enables only the prepared Mattermost entry in the Codex configuration. A rejected
+session leaves the saved credentials and Codex configuration untouched. Surrounding whitespace
+from copying the token is trimmed. The helper, rather than a private configuration snapshot, is
+the versioned installation source; the environment file and backups remain ignored by Git.
+
+Restart or reconnect the affected Codex client after setup. Verify the actual connection with a
+read-only `get_me` call, followed by listing your teams/channels or searching for a known message.
+A successful Docker build or tool listing alone does not prove that authentication works. Never
+paste the cookie, the private environment file, or an unredacted diagnostic trace into chat or Git.
+
+When the session expires or is revoked, sign in again in the browser, copy the current
+`MMAUTHTOKEN`, and repeat the helper without `--url` to reuse the saved server address:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+python3 ~/.config/mattermost-mcp/set-session.py
+```
+
+The helper replaces a validated session; it does not perform browser login or renew a session
+automatically. Reconnect Codex afterward because an existing container retains the old environment.
+For HTTP 401 errors, check the session first. For connection errors, check corporate network/VPN
+access from Docker and the saved server URL. Do not display the environment file in logs.
+
+For an update, review and build the selected submodule revision, inspect the resulting image ID,
+replace only the image argument in the existing Codex entry, and repeat the identity check after
+reconnecting. To disable the integration, set `mcp_servers.mattermost.enabled = false` and close or
+reconnect its active sessions; stdio containers use `--rm` and are removed when they exit. Revoke
+the Mattermost session before deleting its private local credential file when removing access.
 
 ### Codex VS Code history patch
 
