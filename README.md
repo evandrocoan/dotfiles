@@ -1372,8 +1372,8 @@ only as long as rollback is required.
 
 The fork in [`scripts/mcp-server-mattermost/`](scripts/mcp-server-mattermost/) supplies the
 Mattermost API tools. Codex starts a local Docker container over stdio when it connects; no
-listening port or service installation on the Mattermost server is needed. The installed client
-configuration restricts the tools to reading and searching. Authentication uses your own
+listening port or service installation on the Mattermost server is needed. The Codex entry exposes
+the server's full tool catalog, including write operations. Authentication uses your own
 Mattermost session, including a session obtained through GitLab sign-in; it does not require a
 personal access token or an administrator account.
 
@@ -1416,20 +1416,12 @@ codex mcp add mattermost -- docker run --rm -i --init --read-only \
 
 Before reconnecting Codex, edit the generated `[mcp_servers.mattermost]` section in
 `~/.codex/config.toml`: retain its generated `command` and `args`, and add the following overlay.
-Keep unrelated MCP entries and approval settings intact. The explicit tool selection limits this
-installation to read operations even though the upstream server also exposes writes.
+Keep unrelated MCP entries and approval settings intact. Leave the server's tool catalog unfiltered.
 
 ```toml
 enabled = false
 startup_timeout_sec = 30
 tool_timeout_sec = 60
-enabled_tools = [
-    "list_bookmarks", "get_channel", "get_channel_by_name", "get_channel_members",
-    "list_my_channels", "list_public_channels", "get_file_info", "get_file_link",
-    "get_channel_messages", "search_messages", "get_reactions", "get_thread",
-    "get_team", "get_team_members", "list_teams", "get_me", "get_user",
-    "get_user_by_username", "get_user_status", "search_users",
-]
 ```
 
 Keep the Codex configuration mode 600. The server stays disabled until the session helper validates
