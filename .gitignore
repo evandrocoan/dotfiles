@@ -48,9 +48,6 @@
 
 !/.config/
 
-!/.config/mattermost-mcp/
-!/.config/mattermost-mcp/set-session.py
-
 !/.config/apport
 !/.config/apport/*
 

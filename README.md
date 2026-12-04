@@ -1430,14 +1430,14 @@ applicable. In Chrome/Edge, open Developer Tools → Application → Cookies; in
 Storage → Cookies. Select your **Mattermost** origin and copy the value of `MMAUTHTOKEN`, not a
 GitLab cookie or the complete `Cookie` header.
 
-The tracked [session helper](.config/mattermost-mcp/set-session.py) prompts without echoing the
-cookie. For the first setup, supply your own server URL:
+The fork's [session helper](scripts/mcp-server-mattermost/scripts/set-session.py) prompts without
+echoing the cookie. For the first setup, supply your own server URL:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 chmod 600 ~/.codex/config.toml
-python3 ~/.config/mattermost-mcp/set-session.py --url https://mattermost.example.com
+python3 ~/scripts/mcp-server-mattermost/scripts/set-session.py --url https://mattermost.example.com
 ```
 
 Replace the example URL with the address you use in the browser. Prefer HTTPS: with an HTTP URL,
@@ -1446,7 +1446,8 @@ the session token crosses the connection to Mattermost without encryption. The h
 mode 600, and enables only the prepared Mattermost entry in the Codex configuration. A rejected
 session leaves the saved credentials and Codex configuration untouched. Surrounding whitespace
 from copying the token is trimmed. The helper, rather than a private configuration snapshot, is
-the versioned installation source; the environment file and backups remain ignored by Git.
+the versioned installation source in the MCP project. Only private data remains in
+`~/.config/mattermost-mcp/`; its environment file and backups remain ignored by Git.
 
 Restart or reconnect the affected Codex client after setup. Verify the actual connection with a
 read-only `get_me` call, followed by listing your teams/channels or searching for a known message.
@@ -1459,7 +1460,7 @@ When the session expires or is revoked, sign in again in the browser, copy the c
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-python3 ~/.config/mattermost-mcp/set-session.py
+python3 ~/scripts/mcp-server-mattermost/scripts/set-session.py
 ```
 
 The helper replaces a validated session; it does not perform browser login or renew a session
