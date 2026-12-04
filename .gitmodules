@@ -10,3 +10,6 @@
 [submodule "scripts/gitlab-mcp"]
 	path = scripts/gitlab-mcp
 	url = https://github.com/evandroforks/gitlab-mcp
+[submodule "scripts/mcp-server-mattermost"]
+	path = scripts/mcp-server-mattermost
+	url = https://github.com/evandroforks/mcp-server-mattermost
