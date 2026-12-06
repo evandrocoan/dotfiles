@@ -54,6 +54,11 @@ merge requests (MRs) or other handoffs. Link to shared steps so there is one pro
 - Distinguish a human decision from an automated check. Identify the action that can change the
   live environment and put applicable approval and recovery instructions before it. For changes
   to shared resources, account for consumers that must keep working and work already in progress.
+- For a removal, explain how to find uses outside the catalog when its coverage is partial.
+  Before the first MR or change, have the reader record what should disappear in each affected
+  environment and which consumers still need a shared resource or its build. Show how to confirm
+  afterward, in each environment, that the intended resources are gone and those consumers still
+  work.
 - End with the observable result in the affected environment, how to check it and where to record
   it. Documentation of a deployment should distinguish configuration in Git, what is running, and
   what the consumer experiences. Explain how to verify the outcome when automation produces no
@@ -94,8 +99,10 @@ Never embed information that will silently become stale as the code evolves:
   Link to the authoritative base, state why the overlay differs, and verify the
   repeated values against the current source instead of replacing the recipe
   with a pointer.
-- Do not put deployment- or tenant-specific values in shared documentation,
-  even as examples.
+- Use placeholders for private tenant data, secrets, and values supplied by an individual
+  installation. A resource name from version-controlled configuration can serve as a worked
+  example if it is safe to share. Label it as an example, link to its definition, and show
+  how readers can find the corresponding name for their environment.
 
 Use qualitative language for quantities so documentation remains accurate as
 the code evolves. Never reproduce content merely to support another consumer.
@@ -133,6 +140,10 @@ configuration, test, or generated source. Label intended behavior as planned
 and link to its proposed architecture record; do not describe it as available.
 Preserve explicitly historical statements as history. When a claim cannot be
 verified, say so or remove it instead of presenting an inference as fact.
+
+When one guide replaces another, follow the links readers use to find the procedure in
+indexes and READMEs. Check both the link text and its destination. Send readers performing
+the task today to the current guide and label any links kept for historical reference.
 
 ## Distinguish README.md from agent instructions
 
