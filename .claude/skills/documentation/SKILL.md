@@ -37,32 +37,24 @@ changing content.
 
 ## Write operational guides for a first-time reader
 
-Place each procedure where the reader decides to perform it. When several cases look alike but
-require different changes, start the section with a decision table. Describe each case by the
-outcome the reader wants (for example, removing a service from one environment or from all of
-them). Show which files to open in each repository, what to change together, and the order of the
-merge requests (MRs) or other handoffs. Link to shared steps so there is one procedure to maintain.
+Place each procedure where the reader decides to use it. When similar situations call for
+different actions, describe the choices by their intended outcomes. Use a table when it helps
+readers choose. Link to any steps the paths share.
 
-- At the point of action, say who acts, where to start, what to do and why. Name the repository,
-  source and target branches, existing MR, screen, working directory or environment as applicable.
-  Make clear when to create a branch or MR, when to review one created by automation, and when the
-  task only requires observation.
+- At each step, say who acts, where to start, what to do and why. Name the file, screen or tool
+  the reader needs. Say which changes belong together, in what order to make them and who takes
+  over when responsibility changes.
 - Introduce fields, UI labels and generated headings where the reader encounters them. Name the
   file, object or screen that contains them. Explain what reads a field or what decision a label
   helps the reader make. Use a verified example when it resolves ambiguity. Link to the named
   section when referring to another step.
-- Distinguish a human decision from an automated check. Identify the action that can change the
-  live environment and put applicable approval and recovery instructions before it. For changes
-  to shared resources, account for consumers that must keep working and work already in progress.
-- For a removal, explain how to find uses outside the catalog when its coverage is partial.
-  Before the first MR or change, have the reader record what should disappear in each affected
-  environment and which consumers still need a shared resource or its build. Show how to confirm
-  afterward, in each environment, that the intended resources are gone and those consumers still
-  work.
-- End with the observable result in the affected environment, how to check it and where to record
-  it. Documentation of a deployment should distinguish configuration in Git, what is running, and
-  what the consumer experiences. Explain how to verify the outcome when automation produces no
-  change or MR, and what remains pending when the result cannot be observed.
+- Distinguish what the reader does, what happens automatically and what the reader only verifies.
+  Put applicable approval and recovery instructions before the action they govern. If people or
+  work already in progress depend on what is changing, identify what must keep working.
+- End with how to verify the result from the perspective of the person or system that relies on
+  it, including any behavior that must continue. If success can leave no visible change, explain
+  how to recognize it. Say where to record evidence when required and what remains unverified
+  if the result cannot be observed.
 
 ## Format Markdown consistently
 
@@ -99,10 +91,9 @@ Never embed information that will silently become stale as the code evolves:
   Link to the authoritative base, state why the overlay differs, and verify the
   repeated values against the current source instead of replacing the recipe
   with a pointer.
-- Use placeholders for private tenant data, secrets, and values supplied by an individual
-  installation. A resource name from version-controlled configuration can serve as a worked
-  example if it is safe to share. Label it as an example, link to its definition, and show
-  how readers can find the corresponding name for their environment.
+- Use placeholders for private data, secrets and values readers must supply. If a real value
+  makes an example easier to follow, choose one that is safe to share, label it as an example,
+  link to its authoritative source and show readers where to find their own value.
 
 Use qualitative language for quantities so documentation remains accurate as
 the code evolves. Never reproduce content merely to support another consumer.
@@ -224,14 +215,14 @@ Instead of duplicating evolving information, point to its authoritative source:
 
 | Instead of… | Write… |
 | --- | --- |
-| Listing entity types or relationships | "defined in `prompts.py` and `call_center_ontology.owl`" |
-| Listing configuration constants with defaults | "see `config.py`; each constant has an inline comment" |
+| Listing entity types or relationships | Link to the schema that defines them |
+| Listing configuration constants with defaults | Link to their documented definitions |
 | Listing environment variables with values | "see `.env.example`; annotated list" |
 | Configuring a mode that differs from `.env.example` | Keep the verified, copy-ready overlay and link to `.env.example` as its base |
-| Listing module files | "source under `call_pipeline/`; see AGENTS.md for architectural context" |
-| Enumerating rollup passes | "multiple idempotent Cypher passes; see `rollup.py`" |
-| Hardcoding model names | "configurable via `litellm-config.yaml`" |
-| Stating concurrency defaults | "code-level cap in `signals.py`; tune together with `.env`" |
+| Listing module files | Link to the source directory and its architecture overview |
+| Enumerating the passes of an algorithm | Describe the behavior readers rely on and link to the implementation for the sequence |
+| Hardcoding model names | Link to the configuration that selects the models |
+| Stating concurrency defaults | Point to the definition of the limit and show where to override it, if supported |
 
 ## Keep agent instructions concise
 
@@ -245,8 +236,9 @@ Include information that cannot be derived by reading a single file:
 
 Keep specific values such as concurrency limits, batch sizes, and function
 names in code comments. Describe the invariant in agent instructions and point
-to the authoritative file instead of duplicating the value. Move procedures or
-task-specific reference material to skills so they load only when relevant.
+to the authoritative file instead of duplicating the value. Move reusable procedures or
+task-specific reference material to skills so they load only when relevant. Keep a project's
+rules for maintaining its own guide in the applicable project instructions.
 
 Use the `architecture-records` skill when documentation changes a durable
 cross-component invariant, ownership boundary, stage order, failure meaning, or
@@ -263,14 +255,12 @@ and compare the coupled descriptions' audience, scope, triggering conditions,
 exceptions, and normative force. Similar wording can describe distinct workflows;
 different wording can impose conflicting requirements on the same one.
 
-When correcting a procedure, follow the same decision through other supported paths, such as
-manual and automated changes or ordinary and emergency releases. Check the instructions people
-actually encounter, including MR templates, bot messages and runbooks in the repositories involved.
-Verify each mode against its owning implementation at the relevant revision. Preserve the meaning
-of existing conditions when clarifying a step. For example, completing an incomplete entry and
-recovering a missing one may require different actions. Check incoming links against the rendered
-headings and confirm that tables, numbered steps and command examples still read as intended.
-For discrepancies outside the edit scope, report where they occur and how they affect the reader.
+When correcting a procedure, trace the same decision through the other supported paths where it
+occurs. Check the instructions readers encounter on each path against the source for that version.
+When clarifying a step, preserve the conditions that determine which action to take. Check incoming
+links against the rendered headings and verify that tables, numbered steps and examples read as
+intended. For discrepancies outside the edit scope, report where they occur and how they affect the
+reader.
 
 Keep the normative rule in its owner. Remove redundant copies only after verifying
 that each affected consumer loads that owner when the rule applies; otherwise use
