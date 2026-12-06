@@ -35,6 +35,30 @@ changing content.
 - Report unrelated stale or improvable content separately instead of editing
   it opportunistically.
 
+## Write operational guides for a first-time reader
+
+Place each procedure where the reader decides to perform it. When several cases look alike but
+require different changes, start the section with a decision table. Describe each case by the
+outcome the reader wants (for example, removing a service from one environment or from all of
+them). Show which files to open in each repository, what to change together, and the order of the
+merge requests (MRs) or other handoffs. Link to shared steps so there is one procedure to maintain.
+
+- At the point of action, say who acts, where to start, what to do and why. Name the repository,
+  source and target branches, existing MR, screen, working directory or environment as applicable.
+  Make clear when to create a branch or MR, when to review one created by automation, and when the
+  task only requires observation.
+- Introduce fields, UI labels and generated headings where the reader encounters them. Name the
+  file, object or screen that contains them. Explain what reads a field or what decision a label
+  helps the reader make. Use a verified example when it resolves ambiguity. Link to the named
+  section when referring to another step.
+- Distinguish a human decision from an automated check. Identify the action that can change the
+  live environment and put applicable approval and recovery instructions before it. For changes
+  to shared resources, account for consumers that must keep working and work already in progress.
+- End with the observable result in the affected environment, how to check it and where to record
+  it. Documentation of a deployment should distinguish configuration in Git, what is running, and
+  what the consumer experiences. Explain how to verify the outcome when automation produces no
+  change or MR, and what remains pending when the result cannot be observed.
+
 ## Format Markdown consistently
 
 - Use normal sentence case for headings; do not use CamelCase titles.
@@ -227,6 +251,15 @@ configuration examples. For each changed rule, identify its authoritative owner
 and compare the coupled descriptions' audience, scope, triggering conditions,
 exceptions, and normative force. Similar wording can describe distinct workflows;
 different wording can impose conflicting requirements on the same one.
+
+When correcting a procedure, follow the same decision through other supported paths, such as
+manual and automated changes or ordinary and emergency releases. Check the instructions people
+actually encounter, including MR templates, bot messages and runbooks in the repositories involved.
+Verify each mode against its owning implementation at the relevant revision. Preserve the meaning
+of existing conditions when clarifying a step. For example, completing an incomplete entry and
+recovering a missing one may require different actions. Check incoming links against the rendered
+headings and confirm that tables, numbered steps and command examples still read as intended.
+For discrepancies outside the edit scope, report where they occur and how they affect the reader.
 
 Keep the normative rule in its owner. Remove redundant copies only after verifying
 that each affected consumer loads that owner when the rule applies; otherwise use
