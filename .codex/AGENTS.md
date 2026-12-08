@@ -517,8 +517,7 @@ to this shared registry unless they are deliberately exposed under
 ## Running terminal commands
 
 Run dependent commands sequentially, and inspect each result or current state before starting
-the next.
-Long-running servers, watchers, and monitors may remain active while independent
+the next. Long-running servers, watchers, and monitors may remain active while independent
 commands run when necessary, but inspect their startup output or state first. Do
 not cancel a command merely because it is slow or has stopped producing output.
 
