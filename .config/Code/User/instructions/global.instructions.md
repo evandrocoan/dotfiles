@@ -51,8 +51,3 @@ excluded by .gitignore (run `git check-ignore -v <file>`). If it is, update
 .gitignore to allowlist it with `!` rules before staging — parent directories
 must also be explicitly allowed. This repository uses an allowlist strategy:
 everything is ignored by default (`*`) and files are opted in with `!` rules.
-
-The development machine has an extremely slow mechanical disk. All terminal
-commands take much longer than normal. Never cancel a command early — always
-wait for it to fully complete before running the next one.
-

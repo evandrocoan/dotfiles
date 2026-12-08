@@ -514,11 +514,10 @@ their runtime catalogs and may not be available to every AI client. Do not add t
 to this shared registry unless they are deliberately exposed under
 `~/.agents/skills/`.
 
-## Machine constraints and interactive commands
+## Running terminal commands
 
-The development machine has an extremely slow mechanical disk. Do not run
-multiple disk-intensive terminal commands concurrently. Run dependent commands
-sequentially, and inspect each result or current state before starting the next.
+Run dependent commands sequentially, and inspect each result or current state before starting
+the next.
 Long-running servers, watchers, and monitors may remain active while independent
 commands run when necessary, but inspect their startup output or state first. Do
 not cancel a command merely because it is slow or has stopped producing output.
