@@ -1,16 +1,15 @@
 // ==UserScript==
 // @name         Mattermost Auto Status Based on Screen Lock
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.3
 // @description  Report Mattermost notifications to the local tray and update presence on screen lock
 // @author       You
-// @match        http://mattermost.khomp.corp/*
-// @match        https://mattermost.khomp.corp/*
+// @match        https://mattermost.in.khomp.dev/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=mattermost.com
 // @grant        GM_xmlhttpRequest
 // @connect      127.0.0.1
 // @connect      localhost
-// @connect      mattermost.khomp.corp
+// @connect      mattermost.in.khomp.dev
 // @run-at       document-start
 // ==/UserScript==
 

@@ -9,7 +9,7 @@ import urllib.request
 
 
 API_URL = "http://127.0.0.1:8000/mattermost/notifications"
-MATTERMOST_URL = "http://mattermost.khomp.corp/"
+MATTERMOST_URL = "https://mattermost.in.khomp.dev/"
 STATES = {
     "idle": ("#9399a2", "Mattermost: nenhuma notificação"),
     "unread": ("#237cc5", "Mattermost: mensagens não lidas"),
