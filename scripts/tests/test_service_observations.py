@@ -145,6 +145,85 @@ def test_public_queries_minimize_private_values_and_track_source_age(tmp_path):
     assert next(r for r in derived['probes'] if r['id']=='disk-root')['value'] is None
 
 
+@pytest.mark.parametrize('response,expected_state', [
+    ({'status':'healthy','service':'mcp-server-mattermost','private':'PRIVATE_SESSION'}, 'ok'),
+    ({'status':'unhealthy','service':'mcp-server-mattermost'}, 'failed'),
+    ({'status':'healthy','service':'unrelated-service'}, 'failed'),
+    ({}, 'failed'),
+    (OSError('PRIVATE_CONNECTION_ERROR'), 'failed'),
+    (ValueError('PRIVATE_INVALID_JSON'), 'failed'),
+])
+def test_mattermost_mcp_health_is_independent_and_excludes_private_data(tmp_path, response, expected_state):
+    requested = []
+    def fetch(url):
+        requested.append(url)
+        if url == 'http://127.0.0.1:3003/health':
+            if isinstance(response, Exception):
+                raise response
+            return response
+        if url == 'http://127.0.0.1:3002/health':
+            return {'status':'healthy','activeSessions':3}
+        return unavailable(url)
+    value = services.build_snapshot(now(), inventory, fetch, tmp_path/'missing-core-summary')
+    probes = {r['id']:r for r in value['tables']['probes']}
+    assert requested.count('http://127.0.0.1:3003/health') == 1
+    assert probes['mattermost-mcp']['state'] == expected_state
+    assert probes['mattermost-mcp']['group_id'] == 'mcp'
+    assert probes['gitlab-mcp']['state'] == 'ok'
+    assert probes['mcp-sessions']['value'] == 3
+    assert 'PRIVATE_' not in json.dumps(value)
+    services.validate_tables(value)
+
+
+def test_added_system_services_reach_api_metrics_and_dashboard_choices(http_api, tmp_path):
+    base, directory, _ = http_api
+    changes = {
+        'cron.service': {'ActiveState':'active','SubState':'running','UnitFileState':'enabled'},
+        'NetworkManager.service': {'ActiveState':'failed','SubState':'failed',
+                                  'Result':'exit-code','ExecMainStatus':'1'},
+        'avahi-daemon.service': {'ActiveState':'active','SubState':'running'},
+        'upower.service': {'UnitFileState':'disabled'},
+        'systemd-logind.service': {'LoadState':'not-found'},
+        'sysstat.service': {'ActiveState':'active','SubState':'exited'},
+    }
+    def reader(scope, names):
+        rows = inventory(scope, names)
+        if scope == 'system':
+            assert changes.keys() <= rows.keys()
+            assert 'avahi-daemon.socket' in rows
+            for name, values in changes.items():
+                rows[name].update(values)
+            rows['avahi-daemon.socket'].update(ActiveState='active')
+        return rows
+    value = services.build_snapshot(services.clock(), reader, unavailable, tmp_path/'missing-core-summary')
+    obs.atomic_json(directory/'custom-services.json', value)
+    rows = json.loads(get(base, '/api/v1/services/custom-services/tables/units'))
+    observed = {r['unit']:(r['group_id'],r['state']) for r in rows if r['unit'] in changes}
+    assert observed == {
+        'cron.service': ('maintenance','running'),
+        'NetworkManager.service': ('network','failed'),
+        'avahi-daemon.service': ('network','running'),
+        'upower.service': ('session','disabled'),
+        'systemd-logind.service': ('session','missing'),
+        'sysstat.service': ('recorders','completed'),
+    }
+    network = json.loads(get(base, '/api/v1/services/custom-services/tables/units?group=network'))
+    assert {r['unit'] for r in network} == {'NetworkManager.service','avahi-daemon.service'}
+    assert next(r for r in network if r['unit']=='avahi-daemon.service')['schedule'] == 'Ativo'
+    probes = json.loads(get(base, '/api/v1/services/custom-services/tables/probes?group=mcp'))
+    assert {r['id']:r['state'] for r in probes} == {'gitlab-mcp':'failed','mattermost-mcp':'failed'}
+    metrics = get(base, '/metrics')
+    assert 'local_custom_unit_state{group_id="network",scope="system",state="failed",unit="NetworkManager.service"} 1.0' in metrics
+    assert 'local_custom_probe_state{group_id="mcp",probe="mattermost-mcp",state="failed"} 1.0' in metrics
+    groups = json.loads(get(base, '/api/v1/services/custom-services/tables/groups'))
+    dashboard = json.loads((Path(obs.__file__).parent/'local-observability/dashboards/service-detail.json').read_text())
+    chooser = next(v for v in dashboard['templating']['list'] if v['name']=='group')
+    choices = ['Todos', *[r['group'] for r in groups]]
+    assert chooser['query'].split(',') == choices
+    assert [o['value'] for o in chooser['options']] == choices
+    assert [o['text'] for o in chooser['options']] == choices
+
+
 @pytest.mark.parametrize('changes',[{'boot_id':'old-boot'},{'sample_time':121},{'sample_time':0},{'files':['private-name']}])
 def test_unproven_core_summary_never_becomes_zero(tmp_path, changes):
     value={'version':1,'boot_id':now()['boot'],'sample_time':110,'files':[]}

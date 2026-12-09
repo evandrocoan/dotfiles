@@ -24,9 +24,10 @@ SERVICE = "custom-services"
 TITLE = "Serviços personalizados"
 GROUPS = {
     "checks": "Checagem SSH", "clock": "Ponto", "desktop": "Mattermost e tela",
+    "network": "Rede",
     "storage": "Disco e SMART", "memory": "Memória e swap", "incidents": "Incidentes e retenção",
-    "coredumps": "Core dumps", "mcp": "GitLab MCP", "teamviewer": "TeamViewer",
-    "maintenance": "Manutenção do Docker", "session": "Sessão e chaveiro",
+    "coredumps": "Core dumps", "mcp": "Servidores MCP", "teamviewer": "TeamViewer",
+    "maintenance": "Docker e agendamentos", "session": "Sessão e energia",
     "recorders": "Coletores do host", "observability": "Coletores e alertas do painel",
 }
 # scope, service, group, lifecycle, activators. No service is enabled, repaired or invoked here.
@@ -37,6 +38,8 @@ UNITS = (
     ("user", "hypervisor_clock_punches_playwright.service", "clock", "periodic", ()),
     ("user", "monitor_screen_locked.service", "desktop", "worker", ()),
     ("user", "mattermost-tray.service", "desktop", "worker", ()),
+    ("system", "NetworkManager.service", "network", "worker", ()),
+    ("system", "avahi-daemon.service", "network", "worker", ("avahi-daemon.socket",)),
     ("user", "netdata-disk-alert.service", "storage", "oneshot", ("netdata-disk-alert.timer",)),
     ("system", "smartmontools.service", "storage", "worker", ()),
     ("user", "netdata-memory-check.service", "memory", "oneshot", ("netdata-memory-check.timer",)),
@@ -50,11 +53,15 @@ UNITS = (
     ("system", "teamviewerd.service", "teamviewer", "worker", ()),
     ("system", "docker-storage-maintenance.service", "maintenance", "oneshot", ("docker-storage-maintenance.timer",)),
     ("system", "docker.service", "maintenance", "worker", ()),
+    ("system", "cron.service", "maintenance", "worker", ()),
     ("user", "gnome-keyring-daemon.service", "session", "worker", ("gnome-keyring-daemon.socket",)),
+    ("system", "systemd-logind.service", "session", "worker", ()),
+    ("system", "upower.service", "session", "worker", ()),
     ("system", "netdata.service", "recorders", "worker", ()),
     ("system", "atop.service", "recorders", "worker", ("atop-rotate.timer",)),
     ("system", "atopacct.service", "recorders", "worker", ()),
     ("system", "netatop-bpf.service", "recorders", "worker", ()),
+    ("system", "sysstat.service", "recorders", "oneshot", ()),
     ("system", "sysstat-collect.service", "recorders", "oneshot", ("sysstat-collect.timer",)),
     ("system", "sysstat-summary.service", "recorders", "oneshot", ("sysstat-summary.timer",)),
     ("user", "codex-gitlab-monitor.service", "observability", "oneshot", ("codex-gitlab-monitor.timer",)),
@@ -286,9 +293,16 @@ def public_probes(now, fetch=http_json, core_path=None):
         rows.append(probe("gitlab-mcp", "mcp", "Endpoint do GitLab MCP", "ok", "Endpoint de saúde respondeu."))
         sessions = value.get("activeSessions")
         if type(sessions) is int and sessions >= 0:
-            rows.append(probe("mcp-sessions", "mcp", "Sessões MCP ativas", "info", "Contagem publicada pelo serviço.", sessions, "sessões"))
+            rows.append(probe("mcp-sessions", "mcp", "Sessões ativas do GitLab MCP", "info", "Contagem publicada pelo serviço.", sessions, "sessões"))
     except (OSError, ValueError, KeyError, TypeError):
         rows.append(probe("gitlab-mcp", "mcp", "Endpoint do GitLab MCP", "failed", "Endpoint de saúde indisponível ou inválido."))
+    try:
+        value = fetch("http://127.0.0.1:3003/health")
+        if value.get("status") != "healthy" or value.get("service") != "mcp-server-mattermost":
+            raise ValueError("Mattermost MCP not ready")
+        rows.append(probe("mattermost-mcp", "mcp", "Endpoint do Mattermost MCP", "ok", "Endpoint de saúde respondeu."))
+    except (OSError, ValueError, KeyError, TypeError):
+        rows.append(probe("mattermost-mcp", "mcp", "Endpoint do Mattermost MCP", "failed", "Endpoint de saúde indisponível ou inválido."))
     try:
         value = fetch("http://127.0.0.1:19999/api/v1/alarms?all")
         if value.get("status") is not True or not isinstance(value.get("alarms"), dict):

@@ -460,7 +460,7 @@
         "name": "group",
         "label": "Grupo",
         "type": "custom",
-        "query": "Todos,Checagem SSH,Ponto,Mattermost e tela,Disco e SMART,Memória e swap,Incidentes e retenção,Core dumps,GitLab MCP,TeamViewer,Manutenção do Docker,Sessão e chaveiro,Coletores do host,Coletores e alertas do painel",
+        "query": "Todos,Checagem SSH,Ponto,Mattermost e tela,Rede,Disco e SMART,Memória e swap,Incidentes e retenção,Core dumps,Servidores MCP,TeamViewer,Docker e agendamentos,Sessão e energia,Coletores do host,Coletores e alertas do painel",
         "current": {
           "text": "Todos",
           "value": "Todos"
@@ -487,6 +487,11 @@
             "selected": false
           },
           {
+            "text": "Rede",
+            "value": "Rede",
+            "selected": false
+          },
+          {
             "text": "Disco e SMART",
             "value": "Disco e SMART",
             "selected": false
@@ -507,8 +512,8 @@
             "selected": false
           },
           {
-            "text": "GitLab MCP",
-            "value": "GitLab MCP",
+            "text": "Servidores MCP",
+            "value": "Servidores MCP",
             "selected": false
           },
           {
@@ -517,13 +522,13 @@
             "selected": false
           },
           {
-            "text": "Manutenção do Docker",
-            "value": "Manutenção do Docker",
+            "text": "Docker e agendamentos",
+            "value": "Docker e agendamentos",
             "selected": false
           },
           {
-            "text": "Sessão e chaveiro",
-            "value": "Sessão e chaveiro",
+            "text": "Sessão e energia",
+            "value": "Sessão e energia",
             "selected": false
           },
           {
