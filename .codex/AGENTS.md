@@ -516,12 +516,8 @@ to this shared registry unless they are deliberately exposed under
 
 ## Running terminal commands
 
-When giving the user terminal commands, always provide complete, copy-ready
-commands in fenced code blocks. Make them work from any starting directory. Use
-verified absolute paths for local files and executables, or include an explicit
-change to the verified absolute working directory in the same block. Include the
-required arguments, flags, and setup commands. State the required host or user
-account when it matters. Identify any required path that cannot be verified.
+When giving the user a command that depends on the working directory, state where to run it
+or include a `cd` from a clear starting point. Relative paths are fine.
 
 Run dependent commands sequentially, and inspect each result or current state before starting
 the next. Long-running servers, watchers, and monitors may remain active while independent
