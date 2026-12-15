@@ -432,6 +432,26 @@ not ask for the same choice again. Check the final changed files and observed
 effects against the user's request and applicable instructions, not only
 against an approved plan or favorable review.
 
+### User decisions on review findings
+
+Reviews produce findings, not permission to correct them. This applies with or without a plan,
+to reviews of code, configuration, documentation, tests and plans, and to independent reviewers,
+advisors, selected author reviews or audits, and agents receiving their results.
+
+Before changing an artifact in response to a review, present each reported finding separately in
+the final chat response, with an identifier, evidence, consequence, and the smallest proposed
+change. State the agent's recommendation and let the user approve, edit or reject each item.
+The user may decide several identified items in one reply; unanswered items remain pending.
+End the turn and wait for those decisions. Do not incorporate, silently discard, delegate fixes
+for, or resolve findings on the user's behalf.
+
+Apply only the changes explicitly approved for the identified items, including edits specified by
+the user. Severity, apparent correctness, spelling-only scope, a favorable review verdict, earlier
+task approval, or a request to review and fix does not pre-approve undisclosed findings. Present
+new findings from later review rounds for the same individual decisions before further corrections.
+If a rejected item leaves an actual required check or authorization unmet, explain that blocker;
+do not force the correction or claim the requirement was satisfied.
+
 ## Shared skill registry
 
 Treat every entry exposed under `~/.agents/skills/` as an installed shared skill.

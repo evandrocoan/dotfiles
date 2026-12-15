@@ -82,8 +82,10 @@ may refer to that binding; do not repeat an approval check for every file.
 - Review mechanism: None selected | Selected advisor or independent reviewer | Focused author
   reread. Record each applicable mechanism; a selected independent reviewer cannot be replaced
   by an advisor or author reread without the user's withdrawal of that choice.
-- Applied findings: <concise list, or `None`>.
-- Rejected findings: <finding and reason, or `None`>.
+- User decisions on findings: <finding identifiers and individual approvals, edited proposals or
+  rejections; undecided items stay pending and are presented in chat before changing this plan>.
+- Applied findings: <user-approved changes, or `None`>.
+- Rejected findings: <items rejected by the user and reasons when supplied, or `None`>.
 - Replan if: <discovery that changes risk, scope, or execution route>.
 
 ## Completion

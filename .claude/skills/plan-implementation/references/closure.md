@@ -14,8 +14,9 @@ Resume a reviewer (`followup_task` in Codex) only to continue the same review in
 and approved scope. This includes finishing pending checks, clarifying evidence, and rechecking
 findings. A continuation is part of the original review.
 
-Record applied and rejected findings with reasons. A reviewer reads and reports; it never edits
-or delivers.
+Present findings for individual user decisions before corrections or further implementation.
+Record each decision, its reason when supplied, and the changes approved by the user. Undecided
+items remain pending. A reviewer reads and reports; it never edits or delivers.
 
 Use the selected timing:
 
@@ -100,9 +101,10 @@ matrix, systematic reread, or second pass. After candidate implementation and ap
    ```
 
 5. Resolve every unsupported, skipped, or unavailable required check as `unresolved`, not as
-   satisfied by another passing row. Correct mismatches at the lowest incorrect authority,
-   rerun invalidated validation, and recheck conclusions affected by the correction within the
-   selected audit scope. Ask before an additional audit not covered by that choice.
+   satisfied by another passing row. Present mismatches for individual user decisions, then apply
+   approved corrections at the lowest incorrect authority. Rerun invalidated validation and
+   recheck conclusions affected by the correction within the selected audit scope. Ask before an
+   additional audit not covered by that choice.
 6. Perform a second conformance pass only if selected. Use fresh context for an independent pass;
    do not add an author second reading when no second pass was chosen. An unavailable selected
    reviewer holds only its dependent phase until it runs or the user withdraws it.
@@ -112,7 +114,8 @@ does not choose this audit. Keep raw logs, costs, and replay events in their ope
 A material change to an in-scope or coupled artifact invalidates the affected conclusions. Rerun
 invalidated result checks and recommend the needed review scope; repeat a review or full audit
 only within the user's selected scope or after a new choice. A formatting-only or evidence-wording
-fix needs only the affected evidence and diff rechecked.
+fix needs only the affected evidence and diff rechecked; a review finding still requires the user's
+individual decision before that fix.
 
 ## Completion gates
 

@@ -357,8 +357,9 @@ prior candidate classifications. For a broad audit, ask the reviewer to inspect 
 for the patterns above and verify each candidate against the real implementation. Require file and
 line, false-positive mechanism, actual behavior to observe, and corrected code for confirmed
 findings; distinguish valid boundary mocks and state which categories produced no confirmed issue.
-Resolve findings, rerun checks invalidated by changes, and repeat the review if the reviewed test
-evidence changes materially.
+Present findings for individual user decisions before corrections. Apply only user-approved
+changes, rerun checks invalidated by them, and repeat the review if the reviewed test evidence
+changes materially.
 
 ## Report audit findings
 

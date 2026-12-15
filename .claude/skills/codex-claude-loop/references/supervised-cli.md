@@ -37,7 +37,8 @@ when relevant, preserving the user's separate plan and review choices.
    decision needed; do not update the CLI, switch models, enlarge permissions, or silently use
    `--bare`, which changes instruction discovery and authentication.
 4. Recommend a fresh independent pre-edit review for high-risk work. If the user selected it,
-   review the proposed scope and any chosen plan, resolve findings, then launch implementation.
+   review the proposed scope and any chosen plan, present findings for individual user decisions,
+   and apply only approved corrections before launching implementation.
    If the selected reviewer cannot run, hold affected implementation until review or explicit
    withdrawal. An unselected review does not hold launch.
 
@@ -117,8 +118,9 @@ when relevant, preserving the user's separate plan and review choices.
   scope without promising someone else will perform them. Delegate the relevant plan, scope,
   baseline, task authorization, and skill-loading instructions: a non-fork subagent does not
   inherit Claude's conversation or previously invoked skills. Claude integrates delegated work,
-  addresses review findings, and repeats affected checks. When the user selected Claude-side
-  review, Claude obtains a qualified fresh-context reviewer within its execution. Record the
+  obtains individual user decisions before addressing review findings, and repeats affected checks
+  after approved corrections. When the user selected Claude-side review, Claude obtains a qualified
+  fresh-context reviewer within its execution. Record the
   reviewer, effective model and effort, evidence examined, and findings. If that selected review
   is unavailable, report the blocker rather than counting a later review as Claude's own.
   Ask for a concise final report with changed files, actual test commands and outcomes, required
@@ -337,10 +339,11 @@ repository-prescribed environment and inspect their actual results. Codex may in
 authorized checks when useful or required by governing skills; that rerun does not replace Claude's
 assigned test execution. Inspect the outcome of any selected Claude-side review; it does not
 replace a separately selected Codex-side review or the coordinator's author checks.
-Give Claude only concrete task findings that still require implementation, without identifying a
-later reviewer or promising another review. When findings expose a recurring defect class, assign
-the relevant invariant and adjacent cases for Claude to inspect and correct under its own skills,
-rather than passing one variant at a time without context.
+After the user's individual decisions, give Claude only concrete task findings and corrections
+approved for implementation, without identifying a later reviewer or promising another review.
+When findings expose a recurring defect class, present the proposed wider correction for the
+user's decision before assigning it. Include the approved invariant and adjacent cases in Claude's
+task rather than passing one variant at a time without context.
 
 Resume the exact recorded session with `--resume <session-id>` only after confirming the prior
 process has ended, partial effects are understood, and its context remains isolated. Do not use
@@ -355,8 +358,9 @@ reconcile the old session and effects under **Isolate Claude's task context** be
 After the coordinator verifies the result, obtain any selected independent closure review
 before declaring its dependent phase complete. Do not add a substitute author audit or second
 reading when no review was selected.
-Send actionable findings to the same Claude session, then repeat invalidated checks and any
-selected closure review after material corrections. Continue supervising until Codex verifies
+Present actionable findings to the user first; send only approved corrections to the same Claude
+session, then repeat invalidated checks and any selected closure review after material corrections.
+Continue supervising until Codex verifies
 completion or a concrete blocker appears: a missing user decision or prerequisite, denied
 permission, unavailable selected reviewer, unreconciled process or effects, a required check that
 cannot be completed or corrected within the authorized scope, or repeated findings with no viable

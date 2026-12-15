@@ -33,9 +33,10 @@ authorized implementation, regression work, and applicable test execution in the
 repository-prescribed environment through completion of the acceptance criteria and any selected
 plan. An evidence gate may sequence that work, but does not transfer its owner. Claude follows
 its applicable instructions and skills, gives authorized internal
-subagents the scope and context they need, completes selected reviews, and resolves findings before
-reporting completion. Reconcile delegated work and background tests before ownership changes; an
-uncertain active descendant is a partial result. Do not tell Claude that another agent will finish
+subagents the scope and context they need, completes selected reviews, and obtains individual user
+decisions before correcting review findings or reporting their resolution. Reconcile delegated
+work and background tests before ownership changes; an uncertain active descendant is a partial
+result. Do not tell Claude that another agent will finish
 its assigned work, tests, review, or authorized delivery afterward. Assign user-authorized Git or
 external delivery to Claude when it is part of the task; absent that authorization, exclude the
 action rather than reserving it for Codex. Codex independently assesses the completed diff and
@@ -64,10 +65,10 @@ and verify the acting setting for each role rather than inferring it from anothe
 When selected, the coordinator gives the independent reviewer the user request, applicable
 instructions, any plan, repository baseline, and relevant diff without an intended verdict. The
 reviewer reports findings without editing the checkout. The coordinator evaluates and reports all
-findings,
-including disagreements; Claude implements any accepted correction. After a material correction,
-repeat affected validation and any selected closure review before claiming completion. Keep these reviews
-within the ownership rules of this workflow.
+findings, including disagreements; after the user's individual decisions, Claude implements only
+approved corrections. After a material correction, repeat affected validation and any selected
+closure review before claiming completion. Keep these reviews within the ownership rules of this
+workflow.
 
 ## Execute the isolated CLI workflow
 

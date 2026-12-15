@@ -80,8 +80,11 @@ selects a new review after a material replan.
 - **Independent reviewer:** Not selected | Opened | Selected but unavailable. State the reason,
   whether its model differs from the advisor, or the explicit user decision that pins the same
   model. Same-model review must disclose correlated blind-spot risk.
-- **Applied:** List each finding that changed the plan and what changed.
-- **Rejected:** List each finding that was not applied and the reason.
+- **User decisions on findings:** Record each finding's identifier and the user's approval,
+  edited proposal or rejection. Leave undecided items pending; present findings in chat before
+  changing this plan in response to review.
+- **Applied:** List only user-approved findings that changed the plan and what changed.
+- **Rejected:** List findings rejected by the user and the reason when supplied.
 
 ## User review before implementation
 

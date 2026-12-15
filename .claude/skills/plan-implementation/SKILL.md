@@ -283,8 +283,10 @@ does not impose an audit or override the user's revocable review choice.
 
 Order work by dependency and feedback speed:
 
-1. Obtain a selected pre-edit review before dependent implementation and record its findings in
-   the plan when one exists. Without a selected review, perform the author evidence check.
+1. Obtain a selected pre-edit review before dependent implementation. Present its findings for
+   individual user decisions before amending the plan or execution proposal; record the decisions
+   and approved changes in the plan when one exists. Without a selected review, perform the author
+   evidence check.
 2. Reproduce or authenticate the current failure when one exists.
 3. Establish or update the smallest failing regression protection.
 4. Change the authoritative owner of the behavior.
@@ -421,9 +423,10 @@ the revised link and summary, and wait for renewed user review before affected s
 formal plan, present the revised summary and wait before materially changed steps. Withdrawing the
 plan does not approve a changed proposal; direct work may resume against the unchanged approved
 summary after independent prerequisites are resolved, without a substitute plan.
-Evidence-only or spelling corrections do not reopen proposal approval. A replan does not
-satisfy a missing user decision or bypass the global rule to stop when a required assumption
-proves false. Recheck the material-route binding before the new route.
+Evidence-only or spelling updates outside review do not reopen proposal approval. Review-derived
+changes still require the user's individual finding decisions before amending the plan. A replan
+does not satisfy a missing user decision or bypass the global rule to stop when a required
+assumption proves false. Recheck the material-route binding before the new route.
 
 Change only the execution route when the approved design remains valid. Amend or supersede the
 architecture record first when ownership, authority, stage order, terminal meaning, recovery policy,
@@ -480,7 +483,7 @@ Constraints: <invariants, non-goals, and authorization boundaries>
 Evidence: <verified current behavior and open assumptions>
 
 1. <author check and any selected pre-edit review> — mechanism: <author, advisor, or reviewer>
-   — findings: <concise applied or rejected findings>
+   — findings: <individual user decisions and approved changes, or `Pending user decisions`>
 2. <reproduce or authenticate> — premise: <what must already be true, and its proof> — validation: <specific check>
 3. <change authoritative owner> — premise: <what must already be true, and its proof> — validation: <specific check>
 4. <update affected consumers> — premise: <what must already be true, and its proof> — validation: <specific check>
