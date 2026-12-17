@@ -24,6 +24,24 @@ resources, and container-backed local or CI workflows.
 - Keep mutually exclusive backends explicit. Validate that an invocation cannot
   accidentally activate incompatible alternatives.
 
+## Resolve service images by default
+
+- Every service in a runnable Compose model must resolve an explicit, usable
+  `image:` by default, including buildable, one-shot, test, and profile services.
+  A layered model may inherit it from a versioned base file.
+- Use a published reference that follows [Pin image identities](../SKILL.md#pin-image-identities)
+  or an explicit local tag produced by the service's documented build. A local
+  tag must identify the image that the workflow actually builds and uses.
+- Keep the usable default in versioned configuration. Optional image overrides
+  may select candidates. Do not leave placeholders, build-only services with an
+  implicit image name, or mandatory image-selection variables such as
+  `${SERVICE_IMAGE:?set an image}`. If a compatible image is missing, supply one
+  through the existing image workflow or report the unresolved dependency.
+- Validate each supported merged model with caller-supplied image overrides unset.
+  Inspect the resolved image for each service and confirm that its default can be
+  pulled for the intended platform or produced by the documented local build.
+  `config --quiet` checks the model but does not establish image availability.
+
 ## Model service lifecycles
 
 - Keep core runtime services enabled by default. Put optional tools, CLI tasks,
@@ -122,26 +140,27 @@ resources, and container-backed local or CI workflows.
   `pull`, so registry transfer progress does not consume the job log. Preserve errors and normal
   lifecycle diagnostics; do not redirect or silence the complete Compose command. Keep pull
   progress visible for ordinary local development unless the user asks otherwise.
-- Mount the checkout for hot reload when rebuilding would impede development.
-  Keep dependency environments outside a path hidden by that mount.
+- Bind-mount the active checkout of the repository under test for development and
+  ordinary tests. Run the application and tests from that mount. If compilation is
+  needed, compile from the mounted source with the prepared toolchain and put
+  generated files in an explicit writable location. Keep the dependency environment
+  outside paths hidden by the mount and detect incompatible dependency inputs.
+- Run services owned by other repositories from their compatible published images.
+  Mount the checkout under test without cloning or mounting another repository to
+  supply a service dependency.
 - Use a focused override to switch a development container between host
   networking and the stack bridge. Reset inherited network or port fields that
   do not apply in the selected mode instead of accumulating both models.
 - Use a `post_start` hook only for adjustment that truly depends on a runtime
   mount, such as ownership of a newly mounted directory. Prefer compatible UID
   and GID values so the hook is unnecessary.
-- Build dependencies into the development image instead of downloading them
-  every time the environment opens.
+- Use prepared images for development and test dependencies. Follow the
+  [Dockerfile guidance](dockerfile.md#separate-stages-and-artifacts) for disposable
+  build outputs, lightweight derived images, and distributable artifacts.
 - Treat a host Docker socket mounted into a development container as host-level
   control. Allow it only for a trusted local environment and prefer a restricted
   broker or isolated Docker-in-Docker service when practical.
-- Build a reusable test-environment image, mount source and tests read-only, and
-  write only explicit results or scratch data. Use a temporary filesystem when a
-  formatter or test tool must mutate a copy.
 - Reuse the same one-shot Compose service locally and in CI. Propagate the
   terminal service's exit code and make all required dependencies healthy first.
 - Use `pull_policy: never` only when the workflow guarantees the exact local
   image was built before use and validates its identity.
-- Combine an immutable dependency image with mounted local code only as an
-  explicit development strategy. Detect an incompatible code-to-dependency
-  contract instead of silently running it.

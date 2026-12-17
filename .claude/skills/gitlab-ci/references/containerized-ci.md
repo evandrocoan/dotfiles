@@ -29,20 +29,31 @@ changes require their own authorized scope.
 - Separate infrastructure-free checks from integration stacks so cheap jobs remain fast and independently schedulable.
 - Put test-only services behind Compose profiles so an ordinary runtime start does not launch CI workloads.
 
-Use a prebuilt CI environment image when dependency installation dominates runtime. Bind its image
-identity under the loaded Docker policy to the relevant lockfiles, runtime, and toolchain, and
-document the update trigger. Never use `latest` as compatibility authority.
+## Reuse prepared environments
+
+Use a pinned, prebuilt environment image for ordinary containerized CI checks. Match it to the
+relevant dependency inputs, including lockfiles, the runtime, the toolchain, and any required model
+revision. Update it through its dedicated build and publication workflow when those inputs change.
+Keep `apt-get update/install`, `apk add`, online language dependency resolution, and model downloads
+in that workflow. Ordinary test jobs pull the prepared image and execute the checks. If a compatible
+image is missing, report the prerequisite instead of installing its dependencies in the test job.
+
+Run the repository's application and tests from the current CI checkout. Use the checkout GitLab
+supplies to the job and bind-mount it into any additional service that runs that code.
+Use the pinned published image for a service owned by a different repository. Follow the Docker
+skill's [checkout and artifact rules](../../docker/references/dockerfile.md#separate-stages-and-artifacts).
+A lightweight build can use a prepared base for necessary configuration or tooling with offline
+build steps. Avoid blanket `docker compose up --build` when it triggers dependency acquisition or
+source packaging in a regular test job.
 
 Audit mount shadowing before trusting that image. A checkout, project-directory, or home-directory bind mount can hide
 an environment, package-manager configuration, or cache created during the build. Place reusable environments and
 non-authoritative caches outside mounted paths, or configure their locations through explicit environment variables.
-When the image intentionally prewarms downloads and recreates a project environment at runtime,
-bind its image identity to every relevant lockfile and make a cache miss affect speed rather than
-correctness.
 
 Use one base Compose model plus a focused CI override when CI must remove production-only mounts or ports, change
-commands, or move nonessential default services behind profiles. Validate the exact merged file set. Do not copy the
-stack into a second CI-only model or let an override silently retain an incompatible base field.
+commands, or move nonessential default services behind profiles. Validate the exact merged file set, including its
+[default image references](../../docker/references/compose.md#resolve-service-images-by-default). Do not copy the stack
+into a second CI-only model or let an override silently retain an incompatible base field.
 
 ## Isolate every Compose stack
 

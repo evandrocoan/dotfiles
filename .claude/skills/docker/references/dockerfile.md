@@ -31,8 +31,15 @@ Use this reference for Dockerfiles, build contexts, image targets, and BuildKit 
 - Reuse a common base stage for related targets instead of duplicating nearly identical Dockerfiles.
 - Produce the framework's minimal deploy artifact when it has an official mechanism, such as a filtered monorepo
   deployment or standalone server output.
-- Keep test source outside a reusable test-environment image when the repository mounts the checkout read-only at
-  execution time. Verify that the built image does not accidentally contain the suite.
+- Put runtime dependencies, toolchains, test tools, and required model files in prepared development and test
+  images. Keep the application source and test suite out of those images. The active checkout supplies both at
+  runtime. Use an explicit writable output path when compiling or running tools against mounted code.
+- Copy application source or its compiled payload into an image when building a self-contained artifact for
+  publication, deployment, or execution on another machine. A check that qualifies that specific artifact runs
+  its packaged code.
+- A small derived image can reuse a prepared base for necessary entrypoint, configuration, or tooling changes.
+  For ordinary development and test builds, keep those build steps offline and keep the checkout source out of
+  the image. Acquire dependencies and model files in the prepared image's own build workflow.
 - Place built development environments outside a path that a checkout bind mount will cover.
 - Apply [Pin image identities](../SKILL.md#pin-image-identities) to external image sources.
   Authenticate offline artifact sources just as strictly as network downloads.

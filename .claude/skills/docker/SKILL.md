@@ -74,6 +74,10 @@ debuggability, and parity between local development and CI.
 - Reuse the same Compose services in local and CI workflows when practical. Keep
   CI orchestration thin and place the executable environment contract in the
   image and Compose model.
+- Give every Compose service a [usable default image reference](references/compose.md#resolve-service-images-by-default).
+  For development and ordinary tests, [run the mounted checkout](references/compose.md#align-development-and-ci)
+  with a prepared environment. [Package application code into an image](references/dockerfile.md#separate-stages-and-artifacts)
+  when the image is itself a deliverable.
 - Treat adding, removing, or upgrading an OS or application package as a
   dependency decision. Follow the repository's approval workflow before
   changing it.
