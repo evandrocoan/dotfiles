@@ -190,10 +190,15 @@ changing project settings.
 
 ## Resolve GitLab merge request discussions
 
-For every authorized resolution, first post a reply in the same discussion explaining why it can
-be resolved. Describe the verified fix or the specific reason the concern does not apply. Leave the
-discussion open if any concern remains unresolved, any follow-up remains unanswered, or the reply
-cannot be posted.
+For every authorized resolution, first reply in the same discussion explaining the verified fix or
+why the concern does not apply. Leave the discussion open if any concern remains unresolved, a
+follow-up is unanswered, or the reply cannot be posted.
+
+When the user asks to close a thread or resolve completed items, a verified fix counts even if
+the commit is still local. In that case, identify the commit in the reply and say it is pending
+publication. Resolve the thread immediately after replying and read it back to confirm
+`resolved: true`. Do not push as part of closing a thread, wait for a push, or ask the user to
+repeat the request.
 
 ## Prepare an issue
 
