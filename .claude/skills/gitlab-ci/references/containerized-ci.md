@@ -138,9 +138,8 @@ non-interruptible unless their external effects are idempotent and safely resuma
 
 ## Preserve container and workspace boundaries
 
-- Prefer a read-only checkout mount for tests and builds that should not edit source.
-- For formatters or hooks that require writes, copy the checkout into an isolated tmpfs or job workspace and report
-  the diff explicitly. Do not loosen the source mount merely for tool convenience.
+- Bind-mount the job's checkout read-write into containers that run its code. Let tests, builds, and formatters
+  write directly to that checkout. Use the same mount even for commands that usually make no changes.
 - Treat Docker-in-Docker, a Docker socket, and privileged mode as separate trust decisions. Use an isolated ephemeral
   runner and avoid unrelated secrets when daemon access is unavoidable.
 - Keep generated secret files ephemeral, permission-restricted, excluded from artifacts and caches, and removed in

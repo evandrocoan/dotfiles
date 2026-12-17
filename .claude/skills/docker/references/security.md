@@ -41,8 +41,10 @@ when the container itself is local.
   ordinary development volume.
 - Prefer a restricted API broker, rootless isolated daemon, or dedicated Docker-in-Docker service when a container
   must build or launch other containers.
-- Avoid host networking, host PID or IPC namespaces, broad devices, home-directory mounts, and writable source mounts.
+- Avoid host networking, host PID or IPC namespaces, broad devices, and home-directory mounts.
   Require an explicit need and the narrowest viable scope.
+- Keep writable source mounts scoped to the [active checkout](compose.md#classify-storage-by-intent).
+  Give the mount only to the services that work on that checkout.
 - Do not expose stateful service ports to every interface unless remote access is intended and protected.
 - Avoid stable `container_name` values and shared resource names in untrusted or parallel jobs.
 

@@ -33,7 +33,7 @@ Use this reference for Dockerfiles, build contexts, image targets, and BuildKit 
   deployment or standalone server output.
 - Put runtime dependencies, toolchains, test tools, and required model files in prepared development and test
   images. Keep the application source and test suite out of those images. The active checkout supplies both at
-  runtime. Use an explicit writable output path when compiling or running tools against mounted code.
+  runtime. Compile and run tools against the mounted checkout using the project's normal output paths.
 - Copy application source or its compiled payload into an image when building a self-contained artifact for
   publication, deployment, or execution on another machine. A check that qualifies that specific artifact runs
   its packaged code.
