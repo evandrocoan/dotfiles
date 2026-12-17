@@ -1,0 +1,82 @@
+{
+  "version": "26.1103.31037",
+  "assets": [
+    {
+      "path": ".vite/build/early-bootstrap-747-42e8ff106714a2dd.js",
+      "offset": 1502432,
+      "size": 5949325,
+      "originalHash": "4ff541c8f1e8bc2a266d74164ffb5ac83cca54100c72e913bb4192fa4dcc2c29",
+      "patchedHash": "37a0a0d282b11ced2a035b019f825f4e416520bd552d235705b2f1168e093417"
+    },
+    {
+      "path": "webview/assets/async/155395.08778d49f4.js",
+      "offset": 21614,
+      "size": 35590,
+      "originalHash": "07b8641851d1dc6a4d7e075a336d8a7093e6a6c8621aed03b21b70501490b8fe",
+      "patchedHash": "9f036f48d10a0e23d82573fd50e7264ea864fb6bfb76bc2d2fc92b9ea4fc7b47"
+    },
+    {
+      "path": "webview/assets/async/182735.8f7604527c.js",
+      "offset": 1392231,
+      "size": 8274249,
+      "originalHash": "d9fc745712eed3f9dbcf49e96f8680987f6d124970e7d4e1daf2614b2d7a9272",
+      "patchedHash": "27de9652ff3b6de89ca1a3b4ce53a8c75c76856d4afbe2f08fc42320b6506a54"
+    },
+    {
+      "path": "webview/assets/async/199988.7dcb4727ef.js",
+      "offset": 36796,
+      "size": 61349,
+      "originalHash": "bde19a0fd9aae3a6f37d8990137bc73e3c39235994fd796b5163ba5af59cd21b",
+      "patchedHash": "027fe17939619b2e1245a1e64ee8ed6e5af2caef709dd0ccc561b69e9787aeba"
+    },
+    {
+      "path": "webview/assets/async/283304.2f3555f945.js",
+      "offset": 44471,
+      "size": 67543,
+      "originalHash": "bea83519d5dbe8ac5ac7a24320329d8269b85821001031abb2386633effc5489",
+      "patchedHash": "21e30ad6972153d2b09b5a6004904d11a84935af6058d1fa01cfe64e1b98e373"
+    },
+    {
+      "path": "webview/assets/async/309092.257974580f.js",
+      "offset": 26613,
+      "size": 40499,
+      "originalHash": "d2ebedadd06c43622d645cace17ac23e92454b681618e3bd616b49099a4a5072",
+      "patchedHash": "839fa4f6ad9e6ff81d00d21ada52510cbdb73f9238187af62b2287d7346e40e6"
+    },
+    {
+      "path": "webview/assets/async/442732.55aa44d192.js",
+      "offset": 24987,
+      "size": 39277,
+      "originalHash": "1cc851a1438db8012f7711bc34452a4de4d3ee100762ef2289df1c2bad1a720a",
+      "patchedHash": "02106cb44067d8f4919ea4f794f62caaeeb5658b21cc1c3a83142080818ff450"
+    },
+    {
+      "path": "webview/assets/async/60729.8a4865db36.js",
+      "offset": 114846,
+      "size": 1565747,
+      "originalHash": "9c771b61288b3d5f95663fb5ed5ca6d4cf2c533f0d792dc0e094ced7a0d16d2c",
+      "patchedHash": "3bddab878374a58bd958f351bb5ba50164b5c0ba6424f6a029b5d65ded2d0226"
+    },
+    {
+      "path": "webview/assets/async/67058.aa2aaf75be.js",
+      "offset": 39286,
+      "size": 55563,
+      "originalHash": "24d46d70e843717aa4cb33db88665aea4a90fc0a015474cf29de8ce68b6cc25c",
+      "patchedHash": "bd75211395a09679a4fc70db590af0ffcc16bfca1e4b3c00cb503e7ed7ac600b"
+    },
+    {
+      "path": "webview/assets/async/75132.ad6b2c8ebf.js",
+      "offset": 29420,
+      "size": 46065,
+      "originalHash": "4382e8cce1a76b7af6f45f24a44313eb9464f4963d2c77f52e6bfdd08bca7e10",
+      "patchedHash": "e828f813863aa9f436782248294a190b78e3b75554ed1e3fad929e449bd67345"
+    },
+    {
+      "path": "webview/assets/async/878027.dbdeee6be7.js",
+      "offset": 43332,
+      "size": 51494,
+      "originalHash": "66f9e4be92f76e8deadaf2bbf8d20dfd4f8d8ea8765bb11870e36473f454589c",
+      "patchedHash": "1746be31daf11412b5f33a5b89dc1c218463ac26aada422eefafac9c572a3c23"
+    }
+  ]
+}

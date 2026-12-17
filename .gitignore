@@ -185,6 +185,10 @@
 !/scripts/codex-desktop-markdown-fix/patch.py
 !/scripts/codex-desktop-markdown-fix/preview.js
 
+!/scripts/codex-desktop-subagents-fix/
+!/scripts/codex-desktop-subagents-fix/*.cjs
+!/scripts/codex-desktop-subagents-fix/targets.json
+
 /scripts/check_*_playwright.py
 !/scripts/install/
 !/scripts/install/**

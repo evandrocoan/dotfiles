@@ -26,6 +26,7 @@ To debug any ShellScript, just add `set -x` after the shell bang: https://stacko
     - [Codex VS Code empty-tab header patch](#codex-vs-code-empty-tab-header-patch)
     - [Codex Linux desktop sidebar patch](#codex-linux-desktop-sidebar-patch)
     - [Codex Linux desktop Markdown preview patch](#codex-linux-desktop-markdown-preview-patch)
+    - [Codex Linux desktop side-conversation subagent patch](#codex-linux-desktop-side-conversation-subagent-patch)
     - [Repository tests](#repository-tests)
       - [Shared skill tests](#shared-skill-tests)
     - [Update the repository with an isolated pull](#update-the-repository-with-an-isolated-pull)
@@ -1635,6 +1636,51 @@ To restore the original preview, run the command below and reopen the desktop ap
 ```text
 sudo python3 ~/scripts/codex-desktop-markdown-fix/patch.py --restore
 ```
+
+
+### Codex Linux desktop side-conversation subagent patch
+
+[The subagent prompt patcher](scripts/codex-desktop-subagents-fix/patch.cjs) removes the desktop
+interface's blanket prohibition on subagents from side-conversation prompts. It preserves the
+inherited-history boundary, explicit authorization for mutations and messages, and actual tool
+availability. User instructions still determine whether delegation is authorized.
+
+Apply and verify it after installing or updating the **desktop app**:
+
+```text
+sudo node ~/scripts/codex-desktop-subagents-fix/patch.cjs --apply
+node ~/scripts/codex-desktop-subagents-fix/patch.cjs --check
+node --test ~/scripts/codex-desktop-subagents-fix/test.cjs
+```
+
+Exit and reopen the desktop app normally, then start a new side conversation to load the revised
+prompt. Existing messages are not rewritten. The patcher does not restart the application or
+enable tools that the host does not provide.
+
+The patcher uses Node.js without npm packages and defaults to
+`/usr/lib/chatgpt/resources/app.asar`; use `--app-asar FILE` for another installation. Applying or
+restoring requires permission to replace the archive and space for a temporary copy. The
+[target manifest](scripts/codex-desktop-subagents-fix/targets.json) pins the inspected package
+version and full original/patched asset hashes. Unsupported builds, unknown assets, and partial
+patch states are rejected before replacement. After an unsupported update, inspect the new
+bundles and adapt and validate the patcher before applying it. Changes to the same pinned bundles
+by another patch also require inspection before combining them.
+
+To restore the original prompt, run:
+
+```text
+sudo node ~/scripts/codex-desktop-subagents-fix/patch.cjs --restore
+```
+
+Then exit and reopen the app normally. Restoration reconstructs the original pinned assets,
+verifies their full hashes, and preserves other archive contents, including other desktop
+patches. Repeated application and restoration leave an already-correct archive untouched.
+
+The local tests execute the installed prompt builders in isolation and verify temporary ASAR
+application, integrity, permission preservation, repeat application, exact restoration, and
+preservation of unrelated archive changes. They require the supported desktop installation and are
+separate from the portable repository CI gate. They do not launch the app or verify a live model
+request. Set `CODEX_DESKTOP_TEST_ASAR` to test against another installation.
 
 
 ### Repository tests
