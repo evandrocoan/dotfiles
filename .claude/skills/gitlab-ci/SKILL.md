@@ -69,9 +69,10 @@ alone does not preserve the repository's pattern if comparable jobs invoke versi
 - Read [runners-and-secrets.md](references/runners-and-secrets.md) whenever a task touches runners,
   executors, tags, tokens, protected resources, forks, Docker daemon access, privileged execution,
   or cross-project access.
-- Read [containerized-ci.md](references/containerized-ci.md) before changing Compose-backed jobs,
-  repository-owned CI wrappers, prebuilt CI images, writable container workspaces, or container
-  lifecycle and cleanup.
+- Read [containerized-ci.md](references/containerized-ci.md) before creating, changing, or
+  reviewing containerized jobs. Apply its prepared environment rules even when a job inherits
+  its image and the change only touches its script. Use the same reference for prebuilt CI images,
+  repository-owned CI wrappers, writable container workspaces, and container lifecycle and cleanup.
 - Read [monorepos-and-delivery.md](references/monorepos-and-delivery.md) before changing path-scoped
   monorepo jobs, sharding, build artifacts, image publication, package promotion, or diagnostics
   collected from parallel jobs.
