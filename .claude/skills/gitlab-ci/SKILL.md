@@ -87,9 +87,9 @@ alone does not preserve the repository's pattern if comparable jobs invoke versi
 
 ## Preserve ownership boundaries
 
-- Use the job's own checkout as the working tree for application startup, builds, and tests.
-  Write ordinary generated files in that checkout. Do not clone, copy, or archive the source
-  into a temporary directory or source volume merely to separate build or test output.
+- When application startup, builds, or tests use the revision GitLab checks out for the job,
+  run them from that checkout and write ordinary generated files there. Do not clone, copy, or
+  archive the source into a second working tree merely to separate build or test output.
 - GitLab CI owns pipeline admission, job scheduling, dependencies, data transfer, credentials,
   environments, and remote pipeline state.
 - Load the `docker` skill for image selection and pinning, Dockerfiles, image construction,

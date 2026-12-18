@@ -143,6 +143,9 @@ non-interruptible unless their external effects are idempotent and safely resuma
 
 - Bind-mount the job's checkout read-write into containers that run its code. Let tests, builds, and formatters
   write directly to that checkout. Use the same mount even for commands that usually make no changes.
+  Verify that the Docker daemon resolves the mount source to the job's actual checkout and that
+  files written through the mount are visible to the job. If the mapping is unavailable, report
+  the missing runner prerequisite.
 - If a formatter or hook modifies files in the working tree, show the resulting diff in the job log.
 - Treat Docker-in-Docker, a Docker socket, and privileged mode as separate trust decisions. Use an isolated ephemeral
   runner and avoid unrelated secrets when daemon access is unavoidable.
