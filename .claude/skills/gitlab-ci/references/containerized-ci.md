@@ -38,8 +38,11 @@ Keep `apt-get update/install`, `apk add`, online language dependency resolution,
 in that workflow. Ordinary test jobs pull the prepared image and execute the checks. If a compatible
 image is missing, report the prerequisite instead of installing its dependencies in the test job.
 
-Run the repository's application and tests from the current CI checkout. Use the checkout GitLab
-supplies to the job and bind-mount it into any additional service that runs that code.
+Use the checkout GitLab supplies to the job as the working tree and bind-mount it into any
+additional service that runs that code. When jobs receive independent checkouts, use those
+checkouts for virtual environments, readiness markers, debug directories, and build outputs.
+Keep prepared dependencies accessible when mounting the checkout, without copying application
+source into the image or staging another tree.
 Use the pinned published image for a service owned by a different repository. Follow the Docker
 skill's [checkout and artifact rules](../../docker/references/dockerfile.md#separate-stages-and-artifacts).
 A lightweight build can use a prepared base for necessary configuration or tooling with offline
