@@ -438,8 +438,13 @@ Reviews produce findings, not permission to correct them. This applies with or w
 to reviews of code, configuration, documentation, tests and plans, and to independent reviewers,
 advisors, selected author reviews or audits, and agents receiving their results.
 
-Before changing an artifact in response to a review, present each reported finding separately in
-the final chat response, with an identifier, evidence, consequence, and the smallest proposed
+During a user-selected audit, the plan owner may record the verdict, evidence and outstanding
+requirements in the existing plan without waiting for approval. This factual record leaves
+findings pending and does not count as a plan amendment. Changing requirements, decisions or
+implementation strategy, waiving checks or applying corrections still requires user approval.
+
+Before making any other change in response to a review, present each reported finding separately
+in the final chat response, with an identifier, evidence, consequence, and the smallest proposed
 change. State the agent's recommendation and let the user approve, edit or reject each item.
 The user may decide several identified items in one reply; unanswered items remain pending.
 End the turn and wait for those decisions. Do not incorporate, silently discard, delegate fixes

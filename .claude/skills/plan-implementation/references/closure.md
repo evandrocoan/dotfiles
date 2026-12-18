@@ -88,10 +88,11 @@ matrix, systematic reread, or second pass. After candidate implementation and ap
    configuration, tests, fixtures, observed effects, and validation artifacts. A passed command
    supports only what it actually asserted.
 3. Account for every outcome, scope boundary, governing invariant, affected consumer, failure
-   path, replan condition, and required validation obligation. With a full formal plan, put
-   concise evidence pointers and `verified`, `not applicable: <reason>`, or
-   `unresolved: <reason>` in its closure matrix. Without a plan, perform the same evidence
-   accounting in the selected audit and report the verdict; do not create a hidden plan or matrix.
+   path, replan condition, and required validation obligation. With a full formal plan, the plan
+   owner records evidence in the closure matrix without waiting for user decisions. Use concise
+   evidence pointers and `verified`, `not applicable: <reason>`, or `unresolved: <reason>`.
+   Without a plan, account for the same evidence and report the verdict without creating a
+   hidden plan or matrix.
 4. Trace both directions, with the plan step included only if one exists:
 
    ```text
@@ -100,11 +101,11 @@ matrix, systematic reread, or second pass. After candidate implementation and ap
                        -> governing invariant or explicit local objective
    ```
 
-5. Resolve every unsupported, skipped, or unavailable required check as `unresolved`, not as
-   satisfied by another passing row. Present mismatches for individual user decisions, then apply
-   approved corrections at the lowest incorrect authority. Rerun invalidated validation and
-   recheck conclusions affected by the correction within the selected audit scope. Ask before an
-   additional audit not covered by that choice.
+5. Mark each unsupported, skipped, or unavailable required check as `unresolved`. Recording the
+   gap does not waive the check, and a passing row cannot satisfy it. Present each mismatch for
+   the user's decision. Apply only approved corrections at the lowest incorrect authority.
+   Within the selected audit scope, rerun invalidated checks and recheck conclusions affected by
+   the correction. Ask before an additional audit outside that scope.
 6. Perform a second conformance pass only if selected. Use fresh context for an independent pass;
    do not add an author second reading when no second pass was chosen. An unavailable selected
    reviewer holds only its dependent phase until it runs or the user withdraws it.
