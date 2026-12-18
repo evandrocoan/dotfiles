@@ -360,8 +360,10 @@ for it or when the content is not intended for direct copying.
 The user owns Git state. Whenever an authorized task changes files in a Git
 repository, stage the verified changes in scope and create a local commit as
 part of completing the task. Authorization to edit covers this scoped staging
-and commit. Follow the repository's commit conventions and preserve pre-existing
-staged changes and unrelated work.
+and commit without a separate request. In side conversations, apply the same
+rule only to edits explicitly requested there, subject to the environment's
+restrictions on Git operations. Follow the repository's commit conventions
+and preserve pre-existing staged changes and unrelated work.
 
 Require separate authorization for Git-state changes beyond this scoped staging
 and commit, including pushes, branch changes, resets, and history rewrites.
