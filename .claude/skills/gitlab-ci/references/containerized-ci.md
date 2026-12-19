@@ -38,8 +38,8 @@ Keep `apt-get update/install`, `apk add`, online language dependency resolution,
 in that workflow. Ordinary test jobs pull the prepared image and execute the checks. If a compatible
 image is missing, report the prerequisite instead of installing its dependencies in the test job.
 
-Use the checkout GitLab supplies to the job as the working tree and bind-mount it into any
-additional service that runs that code. When jobs receive independent checkouts, use those
+For ordinary checks of the revision GitLab supplies, use the job's checkout as the working tree.
+Bind-mount it into services that run that source. When jobs receive independent checkouts, use those
 checkouts for virtual environments, readiness markers, debug directories, and build outputs.
 Keep prepared dependencies accessible when mounting the checkout, without copying application
 source into the image or staging another tree.
@@ -141,11 +141,14 @@ non-interruptible unless their external effects are idempotent and safely resuma
 
 ## Preserve container and workspace boundaries
 
-- Bind-mount the job's checkout read-write into containers that run its code. Let tests, builds, and formatters
-  write directly to that checkout. Use the same mount even for commands that usually make no changes.
+- When containers run code from the job's checkout, bind-mount it read-write. Let tests, builds,
+  and formatters write directly to that checkout, even for commands that usually make no changes.
   Verify that the Docker daemon resolves the mount source to the job's actual checkout and that
   files written through the mount are visible to the job. If the mapping is unavailable, report
   the missing runner prerequisite.
+- Test the [packaged application](../../docker/references/compose.md#classify-storage-by-intent)
+  when validating a candidate image. In Compose, check the merged model for inherited mounts
+  that would hide the application or supply missing files from the checkout.
 - If a formatter or hook modifies files in the working tree, show the resulting diff in the job log.
 - Treat Docker-in-Docker, a Docker socket, and privileged mode as separate trust decisions. Use an isolated ephemeral
   runner and avoid unrelated secrets when daemon access is unavoidable.

@@ -76,10 +76,14 @@ resources, and container-backed local or CI workflows.
 
 ## Classify storage by intent
 
-- Mount the active checkout read-write for development, builds, and tests,
-  including CI. Use the default bind mount mode without `:ro` or `read_only: true`
-  on that mount. Commands may write to the working tree, including when they
-  generate files or run formatters and tests.
+- Mount the active checkout read-write for development, builds from source,
+  and ordinary tests, including CI. Use the default bind mount mode without
+  `:ro` or `read_only: true` on that mount. Commands may write to the working
+  tree, including when they generate files or run formatters and tests.
+- When validating a candidate image, run its
+  [packaged application](dockerfile.md#separate-stages-and-artifacts). Keep
+  checkout mounts and external tests outside the application's paths so they
+  cannot supply files missing from the image.
 - Mount separately supplied immutable fixtures and configuration read-only.
 - Store durable service state in named volumes.
 - Use `tmpfs` for scratch data and pair it with a read-only root filesystem when
@@ -143,13 +147,12 @@ resources, and container-backed local or CI workflows.
   `pull`, so registry transfer progress does not consume the job log. Preserve errors and normal
   lifecycle diagnostics; do not redirect or silence the complete Compose command. Keep pull
   progress visible for ordinary local development unless the user asks otherwise.
-- Run the application and tests from the mounted checkout of the repository under
-  test. If compilation is needed, compile from that checkout with the prepared
-  toolchain. Keep the dependency environment outside paths hidden by the mount
-  and detect incompatible dependency inputs.
+- For development and ordinary tests, run the application and tests from the
+  mounted checkout. If compilation is needed, compile from that checkout with
+  the prepared toolchain. Keep the dependency environment outside paths hidden
+  by the mount and detect incompatible dependency inputs.
 - Run services owned by other repositories from their compatible published images.
-  Mount the checkout under test without cloning or mounting another repository to
-  supply a service dependency.
+  Do not clone or mount another repository to supply a service dependency.
 - Use a focused override to switch a development container between host
   networking and the stack bridge. Reset inherited network or port fields that
   do not apply in the selected mode instead of accumulating both models.
