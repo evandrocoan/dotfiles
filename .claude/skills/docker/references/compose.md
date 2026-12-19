@@ -78,8 +78,9 @@ resources, and container-backed local or CI workflows.
 
 - Mount the active checkout read-write for development, builds from source,
   and ordinary tests, including CI. Use the default bind mount mode without
-  `:ro` or `read_only: true` on that mount. Commands may write to the working
-  tree, including when they generate files or run formatters and tests.
+  `:ro` or `read_only: true` on that mount. Keep it writable for generated
+  files, test outputs, and local formatting. In GitLab CI, follow the
+  [source validation rules](../../gitlab-ci/SKILL.md#verify-the-submitted-revision).
 - When validating a candidate image, run its
   [packaged application](dockerfile.md#separate-stages-and-artifacts). Keep
   checkout mounts and external tests outside the application's paths so they

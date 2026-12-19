@@ -141,8 +141,8 @@ non-interruptible unless their external effects are idempotent and safely resuma
 
 ## Preserve container and workspace boundaries
 
-- When containers run code from the job's checkout, bind-mount it read-write. Let tests, builds,
-  and formatters write directly to that checkout, even for commands that usually make no changes.
+- When containers run code from the job's checkout, bind-mount it read-write even for check-only
+  commands. Write test and build outputs directly to that checkout.
   Verify that the Docker daemon resolves the mount source to the job's actual checkout and that
   files written through the mount are visible to the job. If the mapping is unavailable, report
   the missing runner prerequisite.

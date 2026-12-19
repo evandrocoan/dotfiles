@@ -120,9 +120,16 @@ alone does not preserve the repository's pattern if comparable jobs invoke versi
 
 ## Verify the submitted revision
 
-Prefer check-only mode for formatters and hooks during validation. If they edit files, show the
-resulting diff in the job log without exposing secrets. Preserve the edits for diagnosis and
-propagate any tool failure.
+During validation, formatters and hooks must use check-only mode. Fail the job if files need
+formatting, the tool edits the files being checked, or it cannot check without applying fixes.
+Never run a formatter in write mode just to inspect or discard the diff.
+
+Only a job explicitly designed to commit formatting fixes may run a formatter in write mode,
+directly or through a hook. After successful formatting, the job must commit any resulting fixes.
+Checks on the corrected files cannot establish that the original revision passed.
+
+If a formatter or hook edits files, show the resulting diff in the job log without exposing
+secrets. Preserve the edits for diagnosis and propagate any tool failure.
 
 When a job verifies the submitted source, check for changes after each tool that can rewrite it.
 Compare both the index and the working tree with the job's original revision. Include untracked
