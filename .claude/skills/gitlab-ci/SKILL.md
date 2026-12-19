@@ -118,6 +118,21 @@ alone does not preserve the repository's pattern if comparable jobs invoke versi
   fallbacks for remote GitLab state. Infer GitLab from the remote URL. Keep read-only inspection
   separate from remote mutation.
 
+## Verify the submitted revision
+
+Prefer check-only mode for formatters and hooks during validation. If they edit files, show the
+resulting diff in the job log without exposing secrets. Preserve the edits for diagnosis and
+propagate any tool failure.
+
+When a job verifies the submitted source, check for changes after each tool that can rewrite it.
+Compare both the index and the working tree with the job's original revision. Include untracked
+files that can affect the check. On any unexpected change, fail the job before dependent tests
+or builds run, even if the tool returned success.
+
+Allow expected outputs such as build artifacts, coverage reports, diagnostics, and generated code
+in the writable checkout. If the job checks that a tracked generated file is up to date, fail
+the job when regenerating it changes the file.
+
 ## Enforce non-negotiable rules
 
 - Do not print the environment, enable shell tracing around secrets, embed credentials in YAML, or

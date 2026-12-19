@@ -149,7 +149,6 @@ non-interruptible unless their external effects are idempotent and safely resuma
 - Test the [packaged application](../../docker/references/compose.md#classify-storage-by-intent)
   when validating a candidate image. In Compose, check the merged model for inherited mounts
   that would hide the application or supply missing files from the checkout.
-- If a formatter or hook modifies files in the working tree, show the resulting diff in the job log.
 - Treat Docker-in-Docker, a Docker socket, and privileged mode as separate trust decisions. Use an isolated ephemeral
   runner and avoid unrelated secrets when daemon access is unavoidable.
 - Keep generated secret files ephemeral, permission-restricted, excluded from artifacts and caches, and removed in
