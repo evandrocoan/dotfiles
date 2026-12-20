@@ -6,6 +6,13 @@ Apply [Keep job orchestration readable](../SKILL.md#keep-job-orchestration-reada
 and its scripts. Define each containerized check once in a repository-owned executable contract.
 The contract can be a one-shot Compose service, a strict shell wrapper, or both.
 
+When a repository already defines a check or service through Docker Compose,
+reuse that definition in CI through the existing wrapper or a direct Compose
+invocation. Do not recreate the Compose model in CI YAML or job scripts.
+Do not replace a Compose service with a native GitLab CI job that reproduces
+its image, environment, dependencies, mounts, or execution commands.
+This applies even when the service has no auxiliary dependencies.
+
 Any auxiliary service dependency created for a CI job must be declared and started
 through the repository's Compose model. Do not use GitLab `services:`, a direct
 `docker run`, a bare server command, or a background helper to supply it.
