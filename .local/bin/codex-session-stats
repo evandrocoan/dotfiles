@@ -6620,6 +6620,10 @@ def mq_preflight(config):
     result = {'reviewers':reviewers, 'parallel':1, 'writes_performed':False,
               'queue_ready':False, 'clients_ready':False}
     try:
+        try:
+            monitor_private(Path(config['queue_file']).parent,directory=True)
+        except RuntimeError as failure:
+            raise RuntimeError('queue directory: '+str(failure)) from failure
         queue = MonitorQueue(config,readonly=True)
         try:
             # Read active jobs and interrupted retries from one SQLite snapshot.

@@ -208,6 +208,22 @@ def test_preflight_reports_missing_queue_separately_from_clients(flow,monkeypatc
     assert not f.q.path.exists()
 
 
+@pytest.mark.parametrize('mode',[0o750,0o755])
+def test_preflight_rejects_shared_queue_directory_without_changing_it(flow,monkeypatch,mode):
+    f=flow
+    inventory_api(f,monkeypatch)
+    monkeypatch.setitem(f.m,'mq_claude_preflight',lambda config:None)
+    monkeypatch.setitem(f.m,'monitor_native',lambda c,method,params:{'account':{'type':'chatgpt'}})
+    root=f.q.path.parent
+    root.chmod(mode)
+    before=set(root.iterdir())
+    result=f.m['mq_preflight'](f.config)
+    assert not result['ready'] and not result['queue_ready'] and result['clients_ready']
+    assert 'queue directory' in result['queue_error']
+    assert not result['writes_performed'] and root.stat().st_mode & 0o777 == mode
+    assert set(root.iterdir())==before and not f.launched
+
+
 def test_preflight_checks_previously_admitted_clients_without_dispatch(flow,monkeypatch):
     f=flow
     inventory_api(f,monkeypatch)
