@@ -24,10 +24,14 @@ execution state in Markdown and project its current steps into the task plan.
 
 ## Determine the planning mode
 
-Read the [global agent instructions](../../../.codex/AGENTS.md) if they are not already in context.
-That installed canonical source owns model/effort identification and selection, the question-only
-gate, and choices about plans and reviews. Establish those prerequisites before classifying an
-implementation request. Read
+Distinguish requests for information from instructions to act. A question alone never authorizes
+creating a plan, making changes, or resuming paused work. Answer using only necessary read-only
+inspection and wait for an explicit instruction to proceed. Follow any stricter rules for
+identifying and handling questions.
+
+Read the [global agent instructions](../../../.codex/AGENTS.md) if available and not already in
+context. They govern model and effort identification and selection, and choices about plans and
+reviews. Establish those prerequisites before classifying an implementation request. Read
 [model-aware routing](references/model-routing.md) for every implementation edit to apply the
 acting group's plan and review thresholds, and when recommending a model, reasoning effort, or
 reviewer. Risk and persistence shape this skill's validation and process recommendations.

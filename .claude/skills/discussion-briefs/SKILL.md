@@ -38,9 +38,10 @@ Keep one brief per subject and keep updating it while the subject remains open. 
 points on that subject to the existing brief. Keep their detailed explanations there rather than
 in chat or in a second file.
 
-When a brief is warranted in a question-only turn, summarize how many points are pending and the
-one that unblocks the most. Leave extended evidence and analysis for the brief, and offer to write
-it in a later turn.
+A question alone never authorizes writing a brief, changing it, or resuming paused work. Honor
+stricter rules for identifying and handling questions. Use only the read-only inspection needed
+to answer and wait for an explicit instruction to act. When a question warrants a brief, report
+how many points are pending and which one unblocks the most. Offer to write it in a later turn.
 
 ## What a brief is not
 
@@ -134,22 +135,18 @@ as a pipeline result, and recheck it before a later round relies on it.
 
 ## Refine by rewriting
 
-When the user asks about an item or says it is unclear, treat the item's text as the defect.
-Reread the file first, because the user may have edited it. Rewrite the item so that the doubt can
-no longer arise, then answer in chat in a few sentences that point to the rewritten item. When the
-answer needs investigation, verify it in the sources before rewriting.
+When the user asks about an item or says it is unclear, identify what the text fails to explain.
+Verify any facts that need investigation before proposing a rewrite. In a question-only turn,
+show the proposed text in chat and end with the items still awaiting edits. Apply a rewrite only
+when the user explicitly requests it.
 
-Do not append the question and its answer, a round history, or a changelog. Replace superseded text
-instead of striking it through. A question that exposes a new pending point becomes a new item.
-Treat a note or question that the user wrote inside the brief as a request to fix that item, and
-remove the note once the text answers it.
+Before editing, reread the brief for user changes.
+Rewrite the item to resolve the doubt, then point to it in a short reply. When asked to refine
+the brief, address notes and questions inside it and remove them once answered. Give a new
+pending point its own item. Replace superseded text without strikethroughs, Q&A logs, or history.
 
-In a question-only turn, show the rewritten text you propose when the item must change, and end
-the reply with the list of every item that still has an unapplied rewrite. Apply pending rewrites
-only at the next non-question instruction about the brief
-or its subject, never as a side effect of unrelated work. When you create a brief, tell the user
-once that an instruction such as "explique melhor o D2 no documento", or a doubt written inside the
-file followed by "refine o brief", updates the file in the same turn.
+When you create a brief, tell the user once that "explique melhor o D2 no documento", or a
+note in the file followed by "refine o brief", updates it in the same turn.
 
 ## Record decisions and promote them
 

@@ -9,6 +9,13 @@ completion; a later coordinator review cannot supply missing Claude-side evidenc
 start a separate Codex–Claude collaboration loop. Apply the recommended complex-work profile
 when relevant, preserving the user's separate plan and review choices.
 
+## Interpret replies to a paused task
+
+In every mode, a question alone never authorizes changes or resumes paused work. Answer using
+only necessary read-only inspection. Respect stricter rules for identifying and handling
+questions. Resume only when the user clearly answers the pending question and explicitly
+directs you to proceed, including by choosing an option that authorizes continuation.
+
 ## Establish one task and one implementation owner
 
 1. Identify the authorized repository root, read its instructions, inspect the branch, status,
@@ -153,9 +160,9 @@ when relevant, preserving the user's separate plan and review choices.
   permission requests does not thereby prove it can deliver `AskUserQuestion`; verify task-question
   support separately before promising an in-process question. Route a hosted worker's task
   question through the coordinator's final response, preserving the waiting process handle and
-  session. Map the user's identified choice back to the exact worker question only after the
-  answer permits continuation; do not restart a waiting worker or turn its task answer into an
-  unrelated tool-permission grant.
+  session. [Check the reply](#interpret-replies-to-a-paused-task) before mapping the user's choice
+  back to the exact worker question. Do not restart a waiting worker or turn its task answer into
+  an unrelated tool-permission grant.
 - A no-prompt profile may use a supported permission mode suited to the task. `dontAsk` with
   preapproved tools remains an option for deliberately fixed, unattended work, not the default
   for complex implementation. `bypassPermissions` is a valid option when the user has chosen
@@ -280,11 +287,10 @@ Claude's result or other evidence. Only the compact terminal result is sent to `
 for checkout verification and the next decision. A `done` decision ends the CLI loop; it does not replace any
 separately selected final review or other delivery gate.
 
-A `needs_user` decision stops the script and prints the exact question. After the user supplies an
-answer that actually releases the paused task under applicable instructions, invoke the same
-command with `--answer-file <private-user-answer.txt>`. The answer is passed to the same Codex CLI
-session before another Claude run. Do not fabricate an answer, treat a question-shaped reply as
-implementation authorization, or modify the state file to skip the pause.
+A `needs_user` decision stops the script and prints the exact question. Only after
+[the reply authorizes continuation](#interpret-replies-to-a-paused-task), invoke the same command
+with `--answer-file <private-user-answer.txt>`. The answer goes to the same Codex CLI session
+before another Claude run. Never fabricate an answer or edit the state file to skip the pause.
 
 The state directory binds the config, start prompt, Codex session, and one Claude session. Keep
 it intact. If the outer supervisor is interrupted while the worker runs, invoke it again with the
@@ -309,11 +315,10 @@ unreconciled effect is a partial-result diagnostic, not permission to start a fr
 claim completion. If the question is missing but the session is sound, ask the same Claude session
 to state the exact question before seeking a user decision.
 
-Treat the user's reply as a new turn under the applicable instructions. Confirm that it resolves
-the question unambiguously and permits continued implementation; a question-shaped reply or a
-reply that does not satisfy a required explicit-action gate does not release paused work. Update
-any selected plan and ask about any uncovered review before resuming if the answer changes the
-agreed approach. A declined new review does not block otherwise authorized continuation.
+Treat the user's reply as a new turn and
+[verify authorization to continue](#interpret-replies-to-a-paused-task).
+If the answer changes the agreed approach, update any selected plan and ask about any uncovered
+review before resuming. A declined new review does not block otherwise authorized continuation.
 Then pass the user's answer and its explicit option mapping, when numbered, to the same recorded
 session only if its context is isolated. Do not pass an unexplained option number. Use
 `--resume <session-id>`, the recorded model, supported effort, verified task-private `--settings`
