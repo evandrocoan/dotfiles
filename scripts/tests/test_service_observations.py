@@ -175,6 +175,40 @@ def test_mattermost_mcp_health_is_independent_and_excludes_private_data(tmp_path
     services.validate_tables(value)
 
 
+@pytest.mark.parametrize('bad', [None, 'observability-api', 'prometheus', 'grafana'])
+def test_monitoring_probes_validate_readiness_independently_and_honor_ports(tmp_path, bad):
+    settings = tmp_path/'compose.env'
+    settings.write_text("OBSERVABILITY_API_PORT='13011'\nOBSERVABILITY_PROMETHEUS_PORT=19095 # local\n"
+                        'OBSERVABILITY_GRAFANA_PORT="13005"\n')
+    responses = {
+        'http://127.0.0.1:13011/healthz': ('observability-api', {'status': 'ok'}),
+        'http://127.0.0.1:19095/api/v1/status/runtimeinfo':
+            ('prometheus', {'status': 'success', 'data': {'reloadConfigSuccess': True}}),
+        'http://127.0.0.1:13005/api/health': ('grafana', {'database': 'ok'}),
+    }
+    requested = []
+    def fetch(url):
+        requested.append(url)
+        key, value = responses[url]
+        return {'private': 'PRIVATE_RESPONSE'} if key == bad else value
+    rows = services.monitoring_probes(fetch, settings)
+    assert requested == list(responses)
+    assert {r['id']: r['state'] for r in rows} == {
+        key: ('failed' if key == bad else 'ok') for key in ['observability-api', 'prometheus', 'grafana']}
+    assert 'PRIVATE_' not in json.dumps(rows)
+
+
+@pytest.mark.parametrize('port', ['0', '65536', '${OTHER_PORT}', '3005 extra'])
+def test_unverified_monitoring_port_is_unknown_without_querying_wrong_endpoint(tmp_path, port):
+    settings = tmp_path/'compose.env'
+    settings.write_text('OBSERVABILITY_GRAFANA_PORT=' + port + '\n')
+    requested = []
+    rows = services.monitoring_probes(lambda url: requested.append(url), settings)
+    assert not requested
+    assert {row['id']: row['state'] for row in rows} == {
+        'observability-api': 'unknown', 'prometheus': 'unknown', 'grafana': 'unknown'}
+
+
 def test_added_system_services_reach_api_metrics_and_dashboard_choices(http_api, tmp_path):
     base, directory, _ = http_api
     changes = {

@@ -35,6 +35,7 @@ To debug any ShellScript, just add `set -x` after the shell bang: https://stacko
     - [Hide the Xfce unread notification badge](#hide-the-xfce-unread-notification-badge)
     - [Vim style cheat](#vim-style-cheat)
     - [Local service dashboards](#local-service-dashboards)
+      - [Desktop alerts for local service outages](#desktop-alerts-for-local-service-outages)
     - [Historical performance monitoring](#historical-performance-monitoring)
       - [Desktop disk-space notifications](#desktop-disk-space-notifications)
       - [Host swap and thrashing notifications](#host-swap-and-thrashing-notifications)
@@ -2076,7 +2077,8 @@ normally consolidates native execution on its existing 15-minute schedule.
 The independent [workstation collector](scripts/service_observations.py) observes user/system
 units for SSH checks, clock checks, Mattermost/screen monitoring, disk/SMART alerts, memory/swap,
 incident capture/retention, core dumps, GitLab MCP, TeamViewer, Docker maintenance, keyring and
-host/dashboard collectors. It queries the existing local HTTP endpoints and the public core-dump
+host/dashboard collectors. It queries the existing local HTTP endpoints, including Grafana,
+Prometheus and the dashboard API, and the public core-dump
 summary where available. A running process does not prove a successful check: execution results
 and functional evidence appear separately. Inactive oneshot services with active timers and
 successful periodic restart waits are normal. Disabled and missing services are shown explicitly;
@@ -2097,8 +2099,10 @@ under `~/.config/local-observability/`, installs both collectors' user services/
 the stack. `local-observability-collect.timer` and `local-service-observations.timer` run independently.
 It preserves existing settings and refuses to overwrite operator-edited installed units. After
 reviewing a changed unit, copy that specific file from `scripts/install/systemd/user/` to
-`~/.config/systemd/user/`, reload the user manager, and repeat startup. Docker restores running
-containers after a daemon restart; the enabled user timer resumes collection with the user manager.
+`~/.config/systemd/user/`, reload the user manager, and repeat startup. The containers request automatic
+restart, but verify their actual health after a Docker failure. The enabled user timer resumes
+collection with the user manager. See [desktop alerts](#desktop-alerts-for-local-service-outages)
+for independent outage notifications and recovery commands.
 Use `poetry install --with observability --no-interaction` from `scripts/` if also running the API
 or its tests directly in the existing Poetry environment; the container installs its own locked
 optional group during its build.
@@ -2183,11 +2187,60 @@ set -euo pipefail
 python3 ~/scripts/start_local_observability.py stop
 ```
 
-For removal, stop it first, remove both installed collector services/timers and reload the user manager.
+For removal, stop it first, remove both installed collector services/timers and
+`local-service-alert.service`, and reload the user manager.
 Run Compose `down` using the private `compose.env` and the `scripts/local-observability/` project
 directory to remove only this stack's stopped containers/network. Keep its volumes, private
 configuration and observation ledger unless deliberately discarding their history. Existing
 Codex Monitor and Netdata services are independent of this stack.
+
+#### Desktop alerts for local service outages
+
+The existing `local-service-observations.timer` also drives desktop alerts for Docker, GitLab MCP,
+the dashboard API, Prometheus and Grafana. There is no additional timer. The collector's
+`OnSuccess` and `OnFailure` activate the separate
+[notification service](scripts/install/systemd/user/local-service-alert.service), which reads the
+host snapshot through [local_service_alert.py](scripts/local_service_alert.py). Neither collection
+nor notification depends on Docker being available. Notification failure does not change the
+collector's result, and the notifier does not repeat its HTTP or service-manager checks.
+
+An outage must appear in two distinct consecutive samples before notification. Accepted notices
+repeat hourly while the condition persists. Recovery requires a fresh successful observation;
+missing, invalid, old-boot or stale collection instead warns that verification is unavailable.
+Failed desktop delivery remains pending for a later collection. Accepted delivery means the desktop
+notification server accepted the message, not that the user read it. Popup lifetime and history
+depend on that server. Private notification state lives under `~/.local/state/local-service-alert/`.
+
+The stack launcher installs the notification unit. To update only the host units after updating
+their source files, run from any directory:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+install -m 0644 ~/scripts/install/systemd/user/local-service-alert.service ~/.config/systemd/user/
+install -m 0644 ~/scripts/install/systemd/user/local-service-observations.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now local-service-observations.timer
+systemctl --user start local-service-observations.service
+journalctl --user -u local-service-observations.service -u local-service-alert.service -n 30 --no-pager
+```
+
+For intentional stack maintenance, use the stack's stop command above; it stops the collector
+timers before the containers. Start it again after maintenance. To restore existing stopped
+containers without rebuilding them, run from any directory:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+docker compose --project-directory "$HOME/scripts/gitlab-mcp" -p gitlab-mcp-shared start --wait --wait-timeout 60
+docker compose --env-file "$HOME/.config/local-observability/compose.env" \
+  --project-directory "$HOME/scripts/local-observability" start --wait --wait-timeout 120
+```
+
+Verify the health endpoints and the dashboard after recovery; reconnect the Claude MCP session if
+it still reports the earlier outage. The notifier reports conditions and never restarts services.
+For removal, stop the stack first and remove the notification unit together with its collector
+units as described above. Notification state may be removed separately after the notifier stops.
 
 ### Historical performance monitoring
 

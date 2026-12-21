@@ -1,5 +1,7 @@
 [Unit]
 Description=Observe documented workstation services for the local dashboard
+OnSuccess=local-service-alert.service
+OnFailure=local-service-alert.service
 
 [Service]
 Type=oneshot

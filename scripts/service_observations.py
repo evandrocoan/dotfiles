@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import stat
 import time
 import urllib.error
@@ -265,7 +266,63 @@ def probe(key, group, title, state, detail, value=None, unit="", age=None, max_a
             "value_unit": unit, "age_at_collection": age, "max_age_seconds": max_age}
 
 
-def public_probes(now, fetch=http_json, core_path=None):
+def monitoring_ports(compose_env=None):
+    """Read only literal port overrides from the launcher's existing private settings."""
+    ports = {"OBSERVABILITY_API_PORT": 3011, "OBSERVABILITY_PROMETHEUS_PORT": 9095,
+             "OBSERVABILITY_GRAFANA_PORT": 3005}
+    path = compose_env or Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / \
+        "local-observability/compose.env"
+    try:
+        text = Path(path).read_text()
+    except FileNotFoundError:
+        text = ""
+    overrides = {}
+    for line in text.splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() in ports:
+            overrides[name.strip()] = value
+    for name in ports:
+        value = os.environ.get(name, overrides.get(name, str(ports[name])))
+        words = shlex.split(value, comments=True)
+        if (len(words) != 1 or not words[0].isascii() or not words[0].isdecimal()
+                or not 1 <= int(words[0]) <= 65535):
+            raise ValueError("invalid monitoring port override")
+        ports[name] = int(words[0])
+    return ports
+
+
+def monitoring_probes(fetch, compose_env=None):
+    definitions = (
+        ("observability-api", "API de observabilidade", "OBSERVABILITY_API_PORT", "/healthz"),
+        ("prometheus", "Prometheus local", "OBSERVABILITY_PROMETHEUS_PORT", "/api/v1/status/runtimeinfo"),
+        ("grafana", "Grafana local", "OBSERVABILITY_GRAFANA_PORT", "/api/health"),
+    )
+    try:
+        ports = monitoring_ports(compose_env)
+    except (OSError, ValueError):
+        return [probe(key, "observability", title, "unknown", "Porta configurada não verificada.")
+                for key, title, _, _ in definitions]
+    rows = []
+    for key, title, variable, path in definitions:
+        try:
+            value = fetch("http://127.0.0.1:" + str(ports[variable]) + path)
+            if key == "observability-api":
+                ready = value.get("status") == "ok"
+            elif key == "grafana":
+                ready = value.get("database") == "ok"
+            else:
+                ready = (value.get("status") == "success" and isinstance(value.get("data"), dict)
+                         and value["data"].get("reloadConfigSuccess") is True)
+            if not ready:
+                raise ValueError("monitoring endpoint not ready")
+            rows.append(probe(key, "observability", title, "ok", "Endpoint de saúde respondeu."))
+        except (OSError, ValueError, KeyError, TypeError):
+            rows.append(probe(key, "observability", title, "failed",
+                              "Endpoint de saúde indisponível ou inválido."))
+    return rows
+
+
+def public_probes(now, fetch=http_json, core_path=None, compose_env=None):
     rows = []
     try:
         value = fetch("http://127.0.0.1:8000/screen-status")
@@ -347,10 +404,10 @@ def public_probes(now, fetch=http_json, core_path=None):
                           owner["MAX_SNAPSHOT_AGE"]))
     except (OSError, ValueError, KeyError, TypeError):
         rows.append(probe("pending-cores", "coredumps", "Core dumps pendentes", "unknown", "Resumo público indisponível ou desatualizado."))
-    return rows
+    return rows + monitoring_probes(fetch, compose_env)
 
 
-def build_snapshot(now=None, unit_reader=read_units, fetch=http_json, core_path=None):
+def build_snapshot(now=None, unit_reader=read_units, fetch=http_json, core_path=None, compose_env=None):
     now = now or clock()
     sources, source_rows = {}, []
     for scope in ("user", "system"):
@@ -367,7 +424,7 @@ def build_snapshot(now=None, unit_reader=read_units, fetch=http_json, core_path=
     return {"version": 1, "service": SERVICE, "title": TITLE, "boot_id": now["boot"],
             "collected_at": now["wall"], "last_success_at": now["wall"], "collection_ok": True,
             "collection_error": "", "stale_after_seconds": 180,
-            "tables": {"units": rows, "probes": public_probes(now, fetch, core_path), "sources": source_rows}}
+            "tables": {"units": rows, "probes": public_probes(now, fetch, core_path, compose_env), "sources": source_rows}}
 
 
 def validate_tables(document):

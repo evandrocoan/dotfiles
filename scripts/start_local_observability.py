@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "local-observability"
 STATE = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "local-observability"
 COLLECTORS = ("local-observability-collect", "local-service-observations")
+INSTALL_UNITS = tuple(c + "." + suffix for c in COLLECTORS for suffix in ("service", "timer")) + \
+    ("local-service-alert.service",)
 
 
 def installed_collectors(suffix, environment):
@@ -92,14 +94,13 @@ def main():
         run([*compose, "build"])
         units = Path.home() / ".config/systemd/user"
         units.mkdir(parents=True, exist_ok=True)
-        for collector in COLLECTORS:
-            for suffix in ("service", "timer"):
-                source = ROOT / "install/systemd/user" / (collector + "." + suffix)
-                destination = units / source.name
-                # These units are owned by this feature; preserve an operator-edited installation.
-                if destination.exists() and destination.read_bytes() != source.read_bytes():
-                    raise RuntimeError("Installed unit differs; inspect and update explicitly: " + str(destination))
-                shutil.copyfile(source, destination)
+        for name in INSTALL_UNITS:
+            source = ROOT / "install/systemd/user" / name
+            destination = units / name
+            # These units are owned by this feature; preserve an operator-edited installation.
+            if destination.exists() and destination.read_bytes() != source.read_bytes():
+                raise RuntimeError("Installed unit differs; inspect and update explicitly: " + str(destination))
+            shutil.copyfile(source, destination)
         run(["systemctl", "--user", "daemon-reload"])
         run(["systemctl", "--user", "enable", "--now", *[c + ".timer" for c in COLLECTORS]])
         run([*compose, "up", "--detach", "--wait", "--wait-timeout", "180", "--no-build"])

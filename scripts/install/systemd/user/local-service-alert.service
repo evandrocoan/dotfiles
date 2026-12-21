@@ -1,0 +1,15 @@
+[Unit]
+Description=Notify the desktop about local service outages after collection
+After=local-service-observations.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/scripts/local_service_alert.py
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Environment=TZ=America/Sao_Paulo
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+MemoryMax=96M
+TasksMax=16
+TimeoutStartSec=45s
