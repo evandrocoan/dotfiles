@@ -14,10 +14,9 @@ Resume a reviewer (`followup_task` in Codex) only to continue the same review in
 and approved scope. This includes finishing pending checks, clarifying evidence, and rechecking
 findings. A continuation is part of the original review.
 
-At each pause for findings, with or without a plan, the implementer first uses
-[`git-delivery`](../../git-delivery/SKILL.md#isolate-the-implementation-before-a-review-pause)
-for any outstanding authorized work. This step is independent of the completion gates below.
-It neither closes the task nor satisfies outstanding checks. A reviewer only reads and reports.
+Before pausing for decisions on findings, the implementer must
+[commit verified work](../../git-delivery/SKILL.md#isolate-the-implementation-before-a-review-pause)
+without waiving outstanding checks.
 
 Present findings for individual user decisions before corrections or further implementation.
 Record each decision, its reason when supplied, and the changes approved by the user. Undecided

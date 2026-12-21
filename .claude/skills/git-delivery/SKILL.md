@@ -55,19 +55,11 @@ push, pull request, or merge request authorizes only its routine, in-scope steps
 
 ## Isolate the implementation before a review pause
 
-For each affected repository, compare the current diff, index and new files with the state
-before the task. Select only the implementer's authorized, verified changes, including required
-new files. Exclude proposed corrections awaiting a decision. Skip repositories with no
-outstanding task changes.
-
-Use the commit procedure below. If other work is staged, `git commit --only` takes the working
-tree contents of the named paths. Use it only when those paths belong entirely to this task.
-If changes overlap, isolate the verified hunks without disturbing anyone else's work. Report
-any part that cannot be safely isolated or verified and commit the independent remainder.
-
-Check the committed diff against the selected changes and confirm unrelated staged and
-unstaged work is preserved. Report the verified commit ID or the specific failure with the
-findings. A local commit does not authorize publication.
+Compare the index, working tree and new files with their state before the task.
+`git commit --only` includes unstaged edits, so reserve it for paths whose changes all belong
+in the commit. In shared files, isolate the verified hunks. If any part cannot be isolated or
+verified, commit the independent remainder. Check the committed diff and confirm unrelated
+staged and unstaged changes remain intact.
 
 ## Prepare a commit
 

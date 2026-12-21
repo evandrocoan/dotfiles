@@ -301,9 +301,8 @@ Order work by dependency and feedback speed:
    checks after the flow is connected.
 9. Perform operational or paid live validation only when it is useful and authorized under the
    applicable rules.
-10. Check the outcome, validation, diff and status and finish any selected
-    [review or audit](references/closure.md). If findings require a user decision, follow the
-    review pause procedure there before ending the turn. Keep completion pending separately.
+10. Check the outcome, validation evidence, diff and status, then follow the
+    [procedure for reviews, pauses and completion](references/closure.md).
 
 On either route, complete proposal approval after any selected pre-edit review and before the first
 implementation step. Do not treat the planned sequence or initial request as evidence of approval.
