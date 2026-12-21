@@ -20,7 +20,7 @@ without waiving outstanding checks.
 
 Present findings for individual user decisions before corrections or further implementation.
 Record each decision, its reason when supplied, and the changes approved by the user. Undecided
-items remain pending.
+items remain pending. A reviewer reads and reports; it never edits or delivers.
 
 Use the selected timing:
 
