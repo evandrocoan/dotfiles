@@ -225,6 +225,48 @@ def test_preflight_checks_previously_admitted_clients_without_dispatch(flow,monk
     assert f.q.job(job['id'])==job and not f.launched
 
 
+@pytest.mark.parametrize('phase,configured,required',[
+    ('retry','claude',['claude']),
+    ('interrupted','codex',['codex','claude']),
+    ('superseded','codex',['codex']),
+    ('running','codex',['codex']),
+    ('question','codex',['codex','claude']),
+])
+def test_preflight_checks_only_outstanding_reviewers(flow,monkeypatch,phase,configured,required):
+    f=flow
+    if phase=='question':
+        f.results['claude']=domain(outcome='question',question='Qual regra vale?')
+    elif phase!='running':
+        f.results['claude']=RuntimeError('provider capacity')
+    original=automatic(f)
+    if phase in {'interrupted','superseded'}:
+        for _ in range(4):assert f.step()
+        job=f.q.job(original['id'])
+        outcome='reviewed' if phase=='interrupted' else 'superseded by a new head'
+        f.q.finish(job,outcome,reviewed=phase=='interrupted')
+    elif phase=='running':
+        for _ in range(3):assert f.step()
+    else:
+        f.drain()
+    before=f.q.job(original['id'])
+    record=f.q.mr(11,82)
+    launches=f.launched.copy()
+    f.raw['reviewers']=[configured]
+    f.config_path.write_text(json.dumps(f.raw))
+    def claude(config):
+        if configured!='claude':raise RuntimeError('Claude unavailable')
+    def native(config,method,params):
+        assert (method,params)==('account/read',{'refreshToken':False})
+        return {'account':{'type':'chatgpt'} if configured=='codex' else None}
+    monkeypatch.setitem(f.m,'mq_claude_preflight',claude)
+    monkeypatch.setitem(f.m,'monitor_native',native)
+    result=f.m['mq_preflight'](f.m['mq_config'](f.config_path))
+    assert result['queue_ready'] and not result['writes_performed']
+    assert result['reviewers']==required
+    assert result['ready']==result['clients_ready']==(required==[configured])
+    assert f.q.job(original['id'])==before and f.q.mr(11,82)==record and f.launched==launches
+
+
 def inventory_api(f,monkeypatch):
     class API:
         def __init__(self,*a,**kw):pass

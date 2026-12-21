@@ -3035,20 +3035,28 @@ class MonitorQueue:
         index = sum(s.get('purpose')!='question' for s in job['stages'][attempt['start']:])
         return attempt['reviewers'][index] if index < len(attempt['reviewers']) else None
 
+    @staticmethod
+    def latest_reviews(job):
+        return {s['reviewer']:mq_effective_stage(s) for s in job['stages'] if s.get('purpose')!='question'}
+
+    def retry_reviewers(self, job):
+        """Identify the exact retry without changing the job or its position."""
+        if (job['kind'] not in {'code','discussion'}
+                or job['state'] not in {'running','completed'}
+                or job['state']=='completed' and job['outcome']!='reviewed'
+                or any(s['state']=='running' for s in job['stages'])
+                or self.next_reviewer(job) is not None or job.get('pending_question')
+                or self.mr(job['repository_id'],job['iid']).get('hold')):
+            return []
+        latest = self.latest_reviews(job)
+        return [r for r in job['reviewers'] if r in latest and latest[r]['state']=='failed']
+
     def requeue_failed(self, job):
         """Move the same admitted job to the tail, retrying only missing review coverage."""
         with self.atomic():
             if self.job(job['id']) != job or job['epoch'] != self.epoch:
                 raise RuntimeError('stale retry job')
-            if (job['kind'] not in {'code','discussion'}
-                    or job['state'] not in {'running','completed'}
-                    or job['state']=='completed' and job['outcome']!='reviewed'
-                    or any(s['state']=='running' for s in job['stages'])
-                    or self.next_reviewer(job) is not None or job.get('pending_question')
-                    or self.mr(job['repository_id'],job['iid']).get('hold')):
-                return False
-            latest = {s['reviewer']:mq_effective_stage(s) for s in job['stages'] if s.get('purpose')!='question'}
-            failed = [r for r in job['reviewers'] if r in latest and latest[r]['state']=='failed']
+            failed = self.retry_reviewers(job)
             if not failed:
                 return False
             old = job['sequence']
@@ -6584,6 +6592,28 @@ def mq_tick(path):
         os.close(consumer)
 
 
+def mq_preflight_reviewers(queue, reviewers):
+    """Include unfinished work admitted before a change in reviewer settings."""
+    projects = {p['id'] for p in mq_repositories(queue.config)}
+    for state in ('running','pending'):
+        for job in queue.jobs(state):
+            if state=='pending' and job['repository_id'] not in projects:continue
+            latest = queue.latest_reviews(job)
+            for reviewer in job['reviewers']:
+                stage = latest.get(reviewer)
+                if stage and stage['state']=='succeeded' and stage['result']['outcome']!='question':
+                    continue
+                if reviewer not in reviewers:reviewers.append(reviewer)
+    # A crash can leave a partial success between finish() and requeue_failed().
+    # Stream history only when a previous selection could require another client.
+    if set(reviewers)==MQ_REVIEWERS:return
+    for row in queue.db.execute("SELECT * FROM jobs WHERE state='completed'"):
+        if row['repository'] not in projects:continue
+        for reviewer in queue.retry_reviewers(queue.decode(row)):
+            if reviewer not in reviewers:reviewers.append(reviewer)
+        if set(reviewers)==MQ_REVIEWERS:return
+
+
 def mq_preflight(config):
     """Check clients and the selected store independently, without reserving work."""
     reviewers = list(config['reviewers'])
@@ -6592,12 +6622,9 @@ def mq_preflight(config):
     try:
         queue = MonitorQueue(config,readonly=True)
         try:
-            # Existing admissions keep their original reviewers after a settings change.
-            for state in ('running','pending'):
-                for job in queue.jobs(state):
-                    for reviewer in job['reviewers']:
-                        if reviewer not in reviewers:
-                            reviewers.append(reviewer)
+            # Read active jobs and interrupted retries from one SQLite snapshot.
+            queue.db.execute('BEGIN')
+            mq_preflight_reviewers(queue,reviewers)
         finally:
             queue.close()
         result['queue_ready'] = True
