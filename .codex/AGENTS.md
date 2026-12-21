@@ -358,12 +358,17 @@ for it or when the content is not intended for direct copying.
 ## Git authorization
 
 The user owns Git state. Whenever an authorized task changes files in a Git
-repository, stage the verified changes in scope and create a local commit as
-part of completing the task. Authorization to edit covers this scoped staging
-and commit without a separate request. In side conversations, apply the same
+repository, stage the verified changes in scope and create a local commit.
+Authorization to edit covers this scoped staging and commit without a separate
+request. In side conversations, apply the same
 rule only to edits explicitly requested there, subject to the environment's
 restrictions on Git operations. Follow the repository's commit conventions
 and preserve pre-existing staged changes and unrelated work.
+
+On every review round, the implementer must commit outstanding verified work in each affected
+repository **before pausing for the user's decisions on findings**. Pending findings or an open
+task alone never delay this commit. It records the work already authorized and leaves every
+finding open. Commit any subsequently approved corrections separately after verification.
 
 Require separate authorization for Git-state changes beyond this scoped staging
 and commit, including pushes, branch changes, resets, and history rewrites.
@@ -444,6 +449,10 @@ During a user-selected audit, the plan owner may record the verdict, evidence an
 requirements in the existing plan without waiting for approval. This factual record leaves
 findings pending and does not count as a plan amendment. Changing requirements, decisions or
 implementation strategy, waiving checks or applying corrections still requires user approval.
+
+The local commit required by [Git authorization](#git-authorization) records existing work.
+Report its hash with the findings. If any task changes could not be committed, identify them
+and the concrete blocker. A review alone never authorizes staging or committing.
 
 Before making any other change in response to a review, present each reported finding separately
 in the final chat response, with an identifier, evidence, consequence, and the smallest proposed
