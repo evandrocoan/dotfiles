@@ -2704,8 +2704,6 @@ def main() -> int:
 MQ_SCHEMA = 2
 MQ_REVIEWERS = {'claude', 'codex'}
 MQ_PERMISSION_PROFILE = 'codex-session-stats-gitlab-review'
-# Bump when mq_instructions or the embedded gitlab-mr-review skill changes.
-MQ_INSTRUCTIONS_VERSION = 15
 MQ_SCRATCH_BASE = Path('/tmp/codex-monitor')
 
 
@@ -2736,48 +2734,45 @@ class MonitorQueue:
         self.readonly = readonly
         identity = {'schema': MQ_SCHEMA, 'origin': config['gitlab_url'],
                     'codex_home': config['codex_home'],'generation':config.get('generation')}
-        if self.path.exists() and self.path.stat().st_size:
-            monitor_private(self.path)
-            probe = sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=15)
-            try:
-                tables = {row[0] for row in probe.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                if not {'metadata', 'jobs', 'mrs', 'retired_jobs'} <= tables:
-                    raise RuntimeError('not a fresh monitor queue; predecessor databases are never imported')
-                row = probe.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
-                if row is None or json.loads(row[0]) != identity:
-                    raise RuntimeError('fresh queue identity mismatch; no migration is performed')
-            finally:
-                probe.close()
-        if readonly:
-            self.db = sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=15)
-        else:
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            monitor_private(self.path.parent, directory=True)
-            if not self.path.exists():
-                descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-                os.close(descriptor)
-            monitor_private(self.path)
-            self.db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
-            self.db.execute('PRAGMA journal_mode=WAL')
-            self.db.execute('PRAGMA synchronous=FULL')
-            self.db.executescript('''
-                CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS mrs (
-                    repository INTEGER NOT NULL, iid INTEGER NOT NULL, value TEXT NOT NULL,
-                    PRIMARY KEY(repository,iid));
-                CREATE TABLE IF NOT EXISTS jobs (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    id TEXT NOT NULL UNIQUE, source_key TEXT NOT NULL UNIQUE,
-                    repository INTEGER NOT NULL, iid INTEGER NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN ('pending','running','completed')),
-                    value TEXT NOT NULL);
-                CREATE UNIQUE INDEX IF NOT EXISTS one_running ON jobs(state) WHERE state='running';
-                CREATE TABLE IF NOT EXISTS retired_jobs (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    source_key TEXT NOT NULL UNIQUE, repository INTEGER NOT NULL, iid INTEGER NOT NULL,
-                    job_id TEXT NOT NULL, value TEXT NOT NULL);
-                CREATE INDEX IF NOT EXISTS retired_jobs_mr ON retired_jobs(repository,iid);
-            ''')
+        # A selected store must already exist. Open without SQLite's implicit creation,
+        # then verify the very connection the worker will use, before any writes.
+        selected = config.get('generation') is not None and not _fresh_activation
+        if selected or readonly or self.path.exists() and self.path.stat().st_size:
+            self.db = mq_open_queue(self.path, identity, readonly=readonly)
+            self.db.row_factory = sqlite3.Row
+            self.epoch = self.meta('epoch')
+            if not readonly:
+                self.db.execute('PRAGMA synchronous=FULL')
+            return
+
+        # Only explicit setup and standalone stores without a selector reach this path.
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        monitor_private(self.path.parent, directory=True)
+        if not self.path.exists():
+            descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            os.close(descriptor)
+        monitor_private(self.path)
+        self.db = sqlite3.connect(self.path.as_uri()+'?mode=rw', uri=True, timeout=15, isolation_level=None)
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA synchronous=FULL')
+        self.db.executescript('''
+            CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS mrs (
+                repository INTEGER NOT NULL, iid INTEGER NOT NULL, value TEXT NOT NULL,
+                PRIMARY KEY(repository,iid));
+            CREATE TABLE IF NOT EXISTS jobs (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE, source_key TEXT NOT NULL UNIQUE,
+                repository INTEGER NOT NULL, iid INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('pending','running','completed')),
+                value TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS one_running ON jobs(state) WHERE state='running';
+            CREATE TABLE IF NOT EXISTS retired_jobs (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_key TEXT NOT NULL UNIQUE, repository INTEGER NOT NULL, iid INTEGER NOT NULL,
+                job_id TEXT NOT NULL, value TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS retired_jobs_mr ON retired_jobs(repository,iid);
+        ''')
         self.db.row_factory = sqlite3.Row
         saved = self.meta('identity')
         if saved is None and not readonly:
@@ -3130,6 +3125,10 @@ class MonitorQueue:
                     if coverage:
                         record['reviewed_code_by_reviewer'] = coverage
                 self.put_mr(record)
+            # Keep the text only while another dispatch in this round is possible.
+            # Partial successes may still be requeued after a crash in settlement.
+            if outcome!='reviewed' or not any(mq_effective_stage(s)['state']=='failed' for s in job['stages']):
+                job.pop('review_instructions',None)
             job.update(state='completed', outcome=outcome, completed_at=mq_stamp())
             self.save(job)
 
@@ -3140,33 +3139,53 @@ MONITOR_TOML_OPTIONS = MONITOR_TOML_OPTIONS | {"reviewers", "claude_model", "cla
 
 
 
-def mq_generation_fingerprint(config):
-    skill=Path(__file__).resolve().parents[2]/'.claude/skills/gitlab-mr-review/SKILL.md'
-    return monitor_digest({'runtime':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        'skill':hashlib.sha256(skill.read_bytes()).hexdigest(),
-        'queue_base':config['_queue_base_file'],'origin':config['gitlab_url'],
-        'codex_home':config['codex_home'],
-        'reviewers':config['reviewers'],'model':config.get('model'),'effort':config.get('effort'),
-        'claude_model':config.get('claude_model'),'claude_effort':config.get('claude_effort')})
+def mq_require_store(path):
+    try:
+        if not monitor_private(path).st_size:
+            raise RuntimeError('selected monitor queue is empty')
+    except FileNotFoundError as error:
+        raise RuntimeError('selected monitor queue is missing') from error
+
+
+def mq_open_queue(path, identity, *, readonly):
+    mq_require_store(path)
+    mode = 'ro' if readonly else 'rw'
+    db = sqlite3.connect(path.as_uri()+'?mode='+mode, uri=True, timeout=15, isolation_level=None)
+    try:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {'metadata','jobs','mrs','retired_jobs'} <= tables:
+            raise RuntimeError('not a fresh monitor queue; predecessor databases are never imported')
+        values = dict(db.execute("SELECT key,value FROM metadata WHERE key IN ('identity','epoch')"))
+        if json.loads(values.get('identity','null')) != identity:
+            raise RuntimeError('fresh queue identity mismatch; no migration is performed')
+        epoch = json.loads(values.get('epoch','null'))
+        if not isinstance(epoch,str) or not epoch:
+            raise RuntimeError('selected monitor queue has no epoch')
+        return db
+    except BaseException:
+        db.close()
+        raise
 
 
 def mq_generation(config):
     root=Path(config['_queue_base_file']).parent
     path=root/'active-generation.json'
     config['generation_path']=str(path)
-    config['generation_fingerprint']=mq_generation_fingerprint(config)
     config['generation_status']='uninitialized'
     config['queue_file']=str(root/'queue-uninitialized.sqlite3')
     try:
         monitor_private(path)
         value=json.loads(path.read_text())
     except FileNotFoundError:return config
-    if (not isinstance(value,dict) or set(value)!={'id','fingerprint'}
-            or not re.fullmatch(r'[a-f0-9-]{36}',str(value['id']))
-            or not re.fullmatch(r'[a-f0-9]{64}',str(value['fingerprint']))):
+    # Keep every stored identity field for the database comparison. A fingerprint
+    # already in the selector is opaque and never compared with installed files.
+    if (not isinstance(value,dict) or set(value) not in ({'id'},{'id','fingerprint'})
+            or not isinstance(value['id'],str) or not re.fullmatch(r'[a-f0-9-]{36}',value['id'])
+            or 'fingerprint' in value and (not isinstance(value['fingerprint'],str)
+                or not re.fullmatch(r'[a-f0-9]{64}',value['fingerprint']))):
         raise RuntimeError('invalid active monitor generation')
     config['generation']=value
-    config['generation_status']='current' if value['fingerprint']==config['generation_fingerprint'] else 'needs_activation'
+    config['generation_status']='current'
     base=Path(config['_queue_base_file'])
     config['queue_file']=str(root/(base.stem+'-'+value['id']+base.suffix))
     return config
@@ -3175,10 +3194,12 @@ def mq_generation(config):
 def mq_require_generation(config):
     if not config.get('_config_path'):return
     if config.get('generation_status')!='current':
-        raise RuntimeError('monitor update requires a fresh activation; exclude previous owned execution then run monitor-gitlab activate')
+        raise RuntimeError('monitor queue is not initialized')
     fresh=mq_generation(dict(config))
-    if fresh.get('generation')!=config.get('generation') or fresh['generation_status']!='current':
+    if (fresh.get('generation')!=config.get('generation') or fresh['generation_status']!='current'
+            or fresh['queue_file']!=config['queue_file']):
         raise RuntimeError('active monitor generation changed')
+    mq_require_store(Path(fresh['queue_file']))
 
 
 def mq_activation_state(config):
@@ -3186,15 +3207,11 @@ def mq_activation_state(config):
     if not config.get('generation'):
         return [],[]
     path = Path(config['queue_file'])
-    monitor_private(path)
-    database = sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=15)
+    identity = {'schema':MQ_SCHEMA,'origin':config['gitlab_url'],
+        'codex_home':config['codex_home'],'generation':config['generation']}
+    database = mq_open_queue(path,identity,readonly=True)
     try:
         database.execute('BEGIN')
-        row = database.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
-        identity = {'schema':MQ_SCHEMA,'origin':config['gitlab_url'],
-            'codex_home':config['codex_home'],'generation':config['generation']}
-        if row is None or json.loads(row[0]) != identity:
-            raise RuntimeError('checkpoint source identity mismatch; no migration is performed')
         records = []
         for repository,iid,value in database.execute('SELECT repository,iid,value FROM mrs'):
             saved = json.loads(value)
@@ -3262,7 +3279,7 @@ def mq_activation_state(config):
 def mq_activate(config,*,replace=False):
     """Prepare one fresh current database, then durably select it under stable ownership."""
     consumer=mq_lock(config,'consumer')
-    selection=('_queue_base_file','generation_fingerprint','generation','gitlab_url','codex_home',
+    selection=('_queue_base_file','_launch_selection','generation','gitlab_url','codex_home',
         'projects','project_id','project_path','codex_project_binding')
     try:
         work=mq_lock(config,'work')
@@ -3274,10 +3291,8 @@ def mq_activate(config,*,replace=False):
                 queue=MonitorQueue(fresh)
                 queue.close()
                 return fresh
-            if not replace and fresh['generation_status']!='uninitialized':
-                raise RuntimeError('monitor update requires explicit activate after excluding old execution')
             checkpoints,events=mq_activation_state(fresh)
-            value={'id':monitor_id(),'fingerprint':mq_generation_fingerprint(fresh)}
+            value={'id':monitor_id()}
             base=Path(fresh['_queue_base_file'])
             prospective={**fresh,'generation':value,'generation_status':'current',
                 'queue_file':str(base.with_name(base.stem+'-'+value['id']+base.suffix))}
@@ -3346,6 +3361,9 @@ def mq_config(path, *, diagnostic=False):
     if config.get('claude_effort') not in {None,'low','medium','high','xhigh','max'}:
         raise RuntimeError('unsupported claude_effort; expected low/medium/high/xhigh/max')
     config['_queue_base_file']=config['queue_file']
+    # Keep the cycle's selection separate from an interrupted stage's saved model.
+    config['_launch_selection']=(tuple(config['reviewers']),config.get('model'),
+        config.get('effort'),config['claude_model'],config.get('claude_effort'))
     return mq_generation(config)
 
 
@@ -3365,7 +3383,8 @@ def mq_admit(config, repository):
     mq_require_generation(current)
     fresh = mq_repository(current, repository)
     original = mq_repository(config, repository)
-    keys = ('gitlab_url', 'project_path', 'queue_file', 'codex_home', 'codex_project_name')
+    keys = ('gitlab_url', 'project_path', 'queue_file', 'codex_home', 'codex_project_name',
+            'generation', '_launch_selection')
     identity = lambda c: {k:c.get('codex_project_binding',{}).get(k) for k in ('id','name')}
     if (any(fresh.get(k) != original.get(k) for k in keys)
             or identity(fresh) != identity(original)
@@ -3733,12 +3752,27 @@ def mq_update_stage(queue, job, stage_id, **changes):
         queue.save(job)
 
 
+def mq_round_instructions(queue, job):
+    """Freeze the effective prompt on first dispatch, including across selective retries."""
+    if 'review_instructions' not in job:
+        text = mq_instructions()
+        with queue.atomic():
+            queue.check_running(job)
+            current = queue.meta('review_instructions')
+            if current is None or current['text'] != text:
+                current = {'version': monitor_id(), 'text': text}
+                queue.set_meta('review_instructions', current)
+            job['review_instructions'] = current
+            queue.save(job)
+    return job['review_instructions']
+
+
 def mq_codex_create(config, queue, job, *, start=None):
     record = queue.mr(job['repository_id'], job['iid'])
     snapshot = config['_workspace']
     wanted = {'cwd':snapshot['cwd'],'roots':snapshot['roots'],'project_id':snapshot['project_id']}
     previous = record['chats'].get('codex')
-    version = MQ_INSTRUCTIONS_VERSION
+    version = job['review_instructions']['version']
     initial = next((s for s in mq_all_stages(queue) if s['id']==record.get('codex_initial_stage')),None)
     unissued = initial is not None and initial['delivery']=='prepared'
     if (previous and mq_codex_context(record,previous) == wanted
@@ -3801,7 +3835,7 @@ def mq_codex_create(config, queue, job, *, start=None):
         return identifier
     return monitor_native(config, 'thread/start', {'cwd': config['cwd'], 'model': config['model'],
         'approvalPolicy':'never', 'threadSource': 'cli', 'ephemeral': False, 'serviceName': 'codex_stats_gitlab_monitor',
-        'developerInstructions': mq_instructions(), **context, **selection}, followup=registered)
+        'developerInstructions': job['review_instructions']['text'], **context, **selection}, followup=registered)
 
 
 def mq_codex_dispatch(config, queue, job, stage):
@@ -4208,7 +4242,7 @@ def mq_print_dispatch(config, queue, job, stage):
         mq_service_write(private,{'mcpServers':{config['credential_mcp_server']:{
             'type':'http','url':server['url'],'headers':server['http_headers']}}})
         config = {**config,'_gitlab_mcp_file':str(private)}
-    arguments = mq_claude_arguments(config,None,name)
+    arguments = mq_claude_arguments(config,None,name,instructions=job['review_instructions']['text'])
     options = ['--session-id',session]
     if config.get('claude_model'):options += ['--model',config['claude_model']]
     if config.get('claude_effort'):options += ['--effort',config['claude_effort']]
@@ -4233,7 +4267,7 @@ def mq_print_dispatch(config, queue, job, stage):
     mq_io_timeout(config,'native_timeout')
     mq_admit(config,job['repository_id'])
     mq_update_stage(queue,job,stage['id'],transport='print',session=session,unit=unit,
-        instructions_version=MQ_INSTRUCTIONS_VERSION,
+        instructions_version=job['review_instructions']['version'],
         native_home=config['claude_home'],service_identity=identity,manifest_digest=monitor_digest(path.read_text()),name=name,delivery='sending',review_deadline=deadline)
     try:
         mq_service_command(config,command)
@@ -4509,7 +4543,7 @@ def mq_native_selection(config,*,assignment=False):
     return selection
 
 
-def mq_claude_arguments(config, text, name):
+def mq_claude_arguments(config, text, name, *, instructions=None):
     from urllib.parse import urlsplit
     workspace = config['_workspace']
     writable = config.get('_workspace_write',False)
@@ -4541,7 +4575,7 @@ def mq_claude_arguments(config, text, name):
     settings['permissions'] = {'deny':[kind+'(/'+p+'/**)' for p in protected for kind in ('Edit','Write')]
         +[kind+'(/'+p+')' for p in protected for kind in ('Edit','Write')]}
     arguments = ['--print','--verbose','--output-format','stream-json','--name',name,
-        '--append-system-prompt',mq_instructions(),'--permission-mode','dontAsk',
+        '--append-system-prompt',instructions if instructions is not None else mq_instructions(),'--permission-mode','dontAsk',
         '--tools','Read,Grep,Glob,Bash,Edit,Write' if writable else 'Read,Grep,Glob,Bash',
         '--setting-sources','','--settings',json.dumps(settings),
         '--strict-mcp-config','--mcp-config','{"mcpServers":{}}']
@@ -4679,6 +4713,7 @@ def mq_reset_round(queue,job,reason):
             'diagnostics':{k:job[k] for k in ('validation_error','last_error','pending_question') if k in job}})
         for key in ('validation_error','last_error','pending_question'):job.pop(key,None)
         job.update(stages=[],batch=None,outcome=None,needs_round_reset=False,workspace=None)
+        job.pop('review_instructions',None)
         job.pop('review_attempt',None)
         queue.save(job)
 
@@ -5694,6 +5729,7 @@ def mq_launch_stage(config,queue,job,stage):
     if stage['reviewer']=='claude' and choice['effort'] is None:
         config.pop('claude_effort',None)
     try:
+        mq_round_instructions(queue,job)
         if not stage['input']:
             if config.get('_workspace_write'):
                 mq_allocate_scratch(queue,job,stage)
@@ -6505,7 +6541,7 @@ def mq_tick(path):
     try:
         fresh=mq_config(Path(path))
         if any(fresh.get(key)!=config.get(key) for key in
-                ('_queue_base_file','generation_fingerprint','generation')):
+                ('_queue_base_file','_launch_selection','generation','gitlab_url','codex_home')):
             raise RuntimeError('monitor configuration selection changed while acquiring consumer lock')
         config=fresh
         mq_require_generation(config)
@@ -6539,12 +6575,49 @@ def mq_tick(path):
         os.close(consumer)
 
 
+def mq_preflight(config):
+    """Check clients and the selected store independently, without reserving work."""
+    reviewers = list(config['reviewers'])
+    result = {'reviewers':reviewers, 'parallel':1, 'writes_performed':False,
+              'queue_ready':False, 'clients_ready':False}
+    try:
+        queue = MonitorQueue(config,readonly=True)
+        try:
+            # Existing admissions keep their original reviewers after a settings change.
+            for state in ('running','pending'):
+                for job in queue.jobs(state):
+                    for reviewer in job['reviewers']:
+                        if reviewer not in reviewers:
+                            reviewers.append(reviewer)
+        finally:
+            queue.close()
+        result['queue_ready'] = True
+    except (OSError,RuntimeError,ValueError,KeyError,sqlite3.Error) as failure:
+        result['queue_error'] = str(failure)
+    try:
+        for project in mq_repositories(config):
+            MonitorGitLab(mq_repository(config,project['id'])).project()
+        if config.get('codex_project_name'):
+            project = monitor_resolve_project(config,config['codex_project_name'])
+            if project['id'] != config['codex_project_binding']['id']:
+                raise RuntimeError('configured native project identity changed')
+        if 'codex' in reviewers:
+            account = monitor_native(config,'account/read',{'refreshToken':False})
+            if not account.get('account'):
+                raise RuntimeError('Codex is not authenticated')
+        if 'claude' in reviewers:
+            mq_claude_preflight(config)
+        result['clients_ready'] = True
+    except (OSError,RuntimeError,ValueError,KeyError) as failure:
+        result['clients_error'] = str(failure)
+    result['ready'] = result['queue_ready'] and result['clients_ready']
+    return result
+
+
 def mq_status(config):
     if config.get('generation_status')!='current':
         return {'initialized':False,'generation_status':config.get('generation_status'),
             'generation':config.get('generation'),'reviewers':config['reviewers']}
-    if not Path(config['queue_file']).exists():
-        return {'queue_file':config['queue_file'],'initialized':False,'reviewers':config['reviewers']}
     queue = MonitorQueue(config,readonly=True)
     try:
         return {'queue_file':config['queue_file'],'initialized':True,'reviewers':config['reviewers'],
@@ -6722,6 +6795,7 @@ def mq_restart_review(config,identifier,stage_id,reason):
             queue.db.execute('UPDATE jobs SET sequence=? WHERE id=? AND sequence=?',(position,identifier,old))
             job.update(sequence=position,stages=[],batch=None,outcome=None,workspace=None,
                        wait_reason=None,retry_at=0,coalescing_frozen=True,force_complete_review=True)
+            job.pop('review_instructions',None)
             for key in ('validation_error','last_error','pending_question','review_attempt','needs_round_reset'):
                 job.pop(key,None)
             queue.save(job)
@@ -6865,7 +6939,7 @@ def mq_main():
     commands.add_parser('instructions',help='print the shared reviewer result contract')
     recorder = commands.add_parser('record-claude-exit',help=argparse.SUPPRESS)
     recorder.add_argument('--manifest',required=True,type=Path)
-    preflight = commands.add_parser('preflight',help='read-only account, project and permission checks')
+    preflight = commands.add_parser('preflight',help='read-only queue, account and project checks')
     preflight.add_argument('--check-only',action='store_true')
     snapshot = commands.add_parser('snapshot',help='read exact authenticated MR/file context; no queue mutation')
     snapshot.add_argument('--mr',required=True,type=positive_integer)
@@ -6964,7 +7038,7 @@ def mq_main():
                 binding = monitor_resolve_project(config,arguments.name)
                 if arguments.name != config.get('codex_project_name'):
                     raise RuntimeError('set codex_project_name in analysis TOML before binding its exact project')
-                if Path(config['queue_file']).exists():
+                if config.get('generation') or Path(config['queue_file']).exists():
                     queue = MonitorQueue(config,readonly=True)
                     try:
                         if any(r['chats'] for r in queue.mrs()):
@@ -6976,16 +7050,9 @@ def mq_main():
                 monitor_runtime_write(path,raw)
                 result = {'selected':binding,'existing_chats_changed':False}
             elif arguments.action=='preflight':
-                for project in mq_repositories(config):
-                    MonitorGitLab(mq_repository(config,project['id'])).project()
-                if 'codex' in config['reviewers']:
-                    if config.get('codex_project_name'):
-                        project = monitor_resolve_project(config,config['codex_project_name'])
-                        if project['id'] != config['codex_project_binding']['id']:
-                            raise RuntimeError('configured native project identity changed')
-                if 'claude' in config['reviewers']:
-                    mq_claude_preflight(config)
-                result = {'ready':True,'reviewers':config['reviewers'],'parallel':1,'writes_performed':False}
+                result = mq_preflight(config)
+                print(json.dumps(result,ensure_ascii=False,indent=2))
+                return 0 if result['ready'] else 1
         print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0
     except (OSError,RuntimeError,ValueError,KeyError,sqlite3.Error) as failure:

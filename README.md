@@ -987,47 +987,46 @@ A failed post-write confirmation requires inspection of the reported backup and 
 does not automatically roll back.
 
 The active generation uses a private queue under
-`~/.local/state/codex-session-stats-queue/`, selected by `active-generation.json`. Runtime, shared
-review-rule or configured model/effort changes require an explicit fresh activation. Each activation
-creates a new queue identity, including when returning to a previous model. Completed MR code
-checkpoints, each reviewer's independent coverage and latest inventory observations survive from
-the selected current schema. Genuine pending automatic changes keep their original event identity
-and run as fresh tasks/chats, including real changes whose native attempt failed or held a question.
-Old question/retry execution and operator restarts are abandoned; already settled rounds do not
-return to retry a reviewer. Missing
-discussion history establishes a baseline without scheduling a recheck; actual changes after the
-last observation remain eligible. Old native tasks, questions and uncertain publications are
-abandoned; their files and native chats stay as evidence. There is no compatibility, schema
-migration or old native-task resumption. Public GitLab comments remain. A fresh
-review of unfinished work can duplicate a publication from the abandoned generation.
+`~/.local/state/codex-session-stats-queue/`, selected by `active-generation.json`. Compatible CLI, skill, reviewer,
+model and effort changes keep the same queue, including retries and open questions. New rounds
+pick up changed instructions automatically. Both reviewers and selective retries share the
+round's instructions. A changed revision starts a fresh Codex chat without changing past chats.
+Existing admissions keep their reviewers and prepared stages keep their model settings.
 
-For an update, stop the timer and consumer first. Using the still-installed previous runtime,
-authenticate every owned unfinished native execution and let it finish or interrupt only that exact
-execution. For Claude, confirm the registered unit/invocation/cgroup and its exit recorder have
-ended; an inactive consumer alone is insufficient. Preserve unrelated manual chats and the shared
-native server. Apply model/configuration changes and replace the validated CLI and shared skill only after that
-exclusion.
-Then create the new active generation and check it before enabling the timer:
+For an update, stop scheduling before replacing the runtime:
 
 ```bash
 systemctl --user stop codex-gitlab-monitor.timer codex-gitlab-monitor.service
-# Exclude the previous runtime's exact owned native execution before replacing its files.
-codex-session-stats monitor-gitlab activate
+codex-session-stats monitor-gitlab status
+```
+
+Use the previous installation to identify each unfinished automatic execution and let it finish.
+For Claude, verify that the registered unit, invocation, cgroup and exit recorder have ended.
+An inactive consumer alone is insufficient. Keep unrelated chats and the shared server running.
+Install the validated files only after confirming termination. Check the updated installation:
+
+```bash
 codex-session-stats monitor-gitlab preflight --check-only
 codex-session-stats monitor-gitlab status
 ```
 
-Use `initialize` instead of `activate` for a first installation; repeated initialization preserves
-the current generation. A fingerprint mismatch prevents old queue access and dispatch and appears
-in `status`; it does not prevent launcher diagnostics. Locks and health stay in the stable parent
-directory. Do not select an old database to roll back: activate another fresh generation.
+Check `queue_ready` and `clients_ready` separately. Preflight checks the selected store and the
+project and account prerequisites of configured and outstanding reviewers. It does not dispatch
+a review. Confirm the original queue and outstanding work are intact. If the selected database is
+missing, empty or incompatible, stop and investigate the selection and storage before proceeding.
+When the checks pass, resume a previously active schedule:
 
-Codex chats are created lazily per MR in the configured project. Folder changes within the current
-generation also create fresh chats while preserving current hold contexts. Claude saves a finite
-native CLI session per stage; no idle process or browser accompaniment remains. `status` includes
-its session and a copyable `resume_command`. Only current-generation automatic holds are observed.
-Manual work in other chats is independent. Initial inventory reviews current open heads and reads
-existing discussions without claiming earlier code coverage.
+```bash
+systemctl --user start codex-gitlab-monitor.timer
+```
+
+Use `codex-session-stats monitor-gitlab initialize` for first setup. Reserve
+`codex-session-stats monitor-gitlab activate` for a deliberate queue replacement under the same
+exclusion and validation procedure. Replacement preserves completed coverage, latest observations
+and eligible pending changes, which run as fresh work. It abandons old questions, native retries
+and operator restarts. Previous chats and files remain evidence. Public comments remain in GitLab
+and unfinished work may repeat them. Reverting compatible settings keeps the selected queue.
+Never select an archived database to roll back. Manual work in other chats is independent.
 
 Install the oneshot service and its 15-minute timer. When updating a continuous installation,
 first stop the timer and disable the old service's login startup without stopping its process:

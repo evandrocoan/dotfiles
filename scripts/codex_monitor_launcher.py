@@ -774,7 +774,7 @@ def server_active_use(config, runtime, held, owner):
             except BlockingIOError:
                 active.append('GitLab review consumer is working')
                 return active
-        if Path(config['queue_file']).exists():
+        if config.get('generation') or Path(config['queue_file']).exists():
             queue = support()['MonitorQueue'](config, readonly=True)
             try:
                 running = queue.jobs('running')

@@ -54,7 +54,7 @@ def test_only_current_input_is_accepted(flow,old_format):
         flow.m['mq_input_context'](flow.q,stage)
 
 
-def test_activation_never_resurrects_previous_model_work_or_chats(flow,monkeypatch):
+def test_model_change_keeps_queue_until_explicit_replacement(flow,monkeypatch):
     f=flow
     inventory_api(f,monkeypatch)
     f.context['mr'].update(target_project_id=11,target_branch='main')
@@ -68,10 +68,10 @@ def test_activation_never_resurrects_previous_model_work_or_chats(flow,monkeypat
     for model in ('different-model',old_model):
         f.raw['model']=model;f.config_path.write_text(json.dumps(f.raw))
         config=f.m['mq_config'](f.config_path)
-        assert config['generation_status']=='needs_activation'
-        assert not f.m['mq_status'](config)['initialized']
-        with pytest.raises(RuntimeError,match='fresh activation'):
-            f.m['MonitorQueue'](config)
+        assert config['generation_status']=='current'
+        assert config['queue_file']==str(f.q.path)
+        status=f.m['mq_status'](config)
+        assert status['initialized'] and status['mrs'][0]['reviewed_code_by_reviewer']==coverage
         reactivate(f);paths.append(f.q.path)
         assert f.q.jobs()==[]
         record=f.q.mr(11,82)
@@ -91,6 +91,138 @@ def test_activation_never_resurrects_previous_model_work_or_chats(flow,monkeypat
     f.results.update(claude={**domain(),'head':'d'*40},codex={**domain(),'head':'d'*40})
     f.m['mq_inventory'](f.config,f.q);f.drain()
     assert f.q.mr(11,82)['chats']['codex']!=old_chat
+
+
+def installed_files(f,monkeypatch):
+    root=f.config_path.parent/'installed'
+    script=root/'.local/bin/codex-session-stats'
+    skill=root/'.claude/skills/gitlab-mr-review/SKILL.md'
+    script.parent.mkdir(parents=True)
+    skill.parent.mkdir(parents=True)
+    script.write_bytes(CLI.read_bytes())
+    skill.write_bytes(REVIEW_SKILL.read_bytes())
+    helper=Path('scripts/codex_monitor_scratch_remove.py')
+    (root/helper).parent.mkdir()
+    (root/helper).write_bytes((CLI.resolve().parents[2]/helper).read_bytes())
+    monkeypatch.setitem(f.m,'__file__',str(script))
+    return script,skill
+
+
+def test_compatible_update_reconciles_issued_turn_without_reactivation(flow,monkeypatch):
+    from test_codex_gitlab_periodic import quiet_scan
+    f=flow
+    script,skill=installed_files(f,monkeypatch)
+    quiet_scan(f,monkeypatch)
+    job=automatic(f,reviewers=['codex'])
+    f.step()
+    stage=f.q.job(job['id'])['stages'][0]
+    assert stage['delivery']=='accepted'
+    selector=Path(f.config['generation_path'])
+    saved=selector.read_bytes()
+    epoch=f.q.epoch
+    script.write_text(script.read_text()+'\n# unrelated CLI change\n')
+    skill.write_text(skill.read_text()+'\nNew review guidance.\n')
+    f.raw.update(reviewers=['claude'],model='updated-model',claude_effort='high')
+    f.config_path.write_text(json.dumps(f.raw))
+    f.tick()
+    after=f.q.job(job['id'])
+    assert after['outcome']=='reviewed' and after['state']=='completed'
+    assert after['stages'][0]['turn_id']==stage['turn_id']
+    assert after['stages'][0]['instructions_version']==stage['instructions_version']
+    assert f.launched==['codex'] and selector.read_bytes()==saved
+    assert f.q.meta('epoch')==epoch and f.q.mr(11,82)['reviewed_head']==job['head']
+
+
+def test_installed_selector_keeps_exact_identity_without_source_comparison(flow):
+    f=flow
+    selector=Path(f.config['generation_path'])
+    installed={**f.config['generation'],'fingerprint':'f'*64}
+    with f.q.atomic():
+        f.q.set_meta('identity',{**f.q.meta('identity'),'generation':installed})
+    selector.write_text(json.dumps(installed))
+    loaded=f.m['mq_config'](f.config_path)
+    assert f.m['mq_status'](loaded)['initialized']
+    assert loaded['generation']==installed
+    selector.write_text(json.dumps({**installed,'fingerprint':'a'*64}))
+    with pytest.raises(RuntimeError,match='identity mismatch'):
+        f.m['mq_status'](f.m['mq_config'](f.config_path))
+
+
+def test_selective_retry_uses_original_instructions_after_skill_change(flow,monkeypatch):
+    f=flow
+    _,skill=installed_files(f,monkeypatch)
+    f.results['claude']=RuntimeError('terminal failure')
+    job=automatic(f)
+    f.drain()
+    retry=f.q.job(job['id'])
+    assert retry['wait_reason']=='reviewer_retry'
+    skill.write_text(skill.read_text()+'\nOnly for new rounds.\n')
+    monkeypatch.setitem(f.m,'mq_stamp',lambda:retry['retry_at']+1)
+    f.results['claude']=domain()
+    f.drain()
+    done=f.q.job(job['id'])
+    assert done['state']=='completed' and f.launched==['claude','codex','claude']
+    assert done['stages'][-1]['instructions_version']==retry['stages'][0]['instructions_version']
+    prompts=[cmd[cmd.index('--append-system-prompt')+1] for cmd in f.service.commands
+             if cmd[0]=='systemd-run']
+    assert len(prompts)==2 and prompts[0]==prompts[1] and 'Only for new rounds.' not in prompts[1]
+
+
+@pytest.mark.parametrize('empty',[False,True])
+def test_selected_database_must_exist_and_be_initialized(flow,empty,monkeypatch):
+    from test_codex_gitlab_periodic import quiet_scan
+    f=flow
+    quiet_scan(f,monkeypatch)
+    f.q.close()
+    path=f.q.path
+    path.unlink()
+    if empty:path.touch(mode=0o600)
+    selector=Path(f.config['generation_path'])
+    original=selector.read_bytes()
+    with pytest.raises(RuntimeError,match='selected monitor queue'):
+        f.m['mq_tick'](f.config_path)
+    with pytest.raises(RuntimeError,match='selected monitor queue'):
+        f.m['mq_activate'](f.config)
+    assert selector.read_bytes()==original
+    assert path.exists() is empty
+    if empty:assert path.stat().st_size==0
+
+
+def test_preflight_reports_missing_queue_separately_from_clients(flow,monkeypatch,capsys):
+    import sys
+    f=flow
+    inventory_api(f,monkeypatch)
+    monkeypatch.setitem(f.m,'mq_claude_preflight',lambda config:None)
+    monkeypatch.setitem(f.m,'monitor_native',lambda c,method,params:{'account':{'type':'chatgpt'}})
+    monkeypatch.setattr(sys,'argv',['codex-session-stats','monitor-gitlab','--config',
+                                    str(f.config_path),'preflight','--check-only'])
+    assert f.m['mq_main']()==0
+    result=json.loads(capsys.readouterr().out)
+    assert result['ready']
+    f.q.close()
+    f.q.path.unlink()
+    assert f.m['mq_main']()==1
+    result=json.loads(capsys.readouterr().out)
+    assert not result['ready'] and not result['queue_ready'] and result['clients_ready']
+    assert 'selected monitor queue' in result['queue_error']
+    assert not f.q.path.exists()
+
+
+def test_preflight_checks_previously_admitted_clients_without_dispatch(flow,monkeypatch):
+    f=flow
+    inventory_api(f,monkeypatch)
+    job=automatic(f,reviewers=['codex'])
+    f.raw['reviewers']=['claude']
+    f.config_path.write_text(json.dumps(f.raw))
+    monkeypatch.setitem(f.m,'mq_claude_preflight',lambda config:None)
+    def native(config,method,params):
+        assert (method,params)==('account/read',{'refreshToken':False})
+        return {'account':None}
+    monkeypatch.setitem(f.m,'monitor_native',native)
+    result=f.m['mq_preflight'](f.m['mq_config'](f.config_path))
+    assert result['queue_ready'] and not result['clients_ready'] and not result['ready']
+    assert result['clients_error']=='Codex is not authenticated'
+    assert f.q.job(job['id'])==job and not f.launched
 
 
 def inventory_api(f,monkeypatch):
@@ -306,7 +438,7 @@ def test_activation_rejects_repository_removal_during_preparation(flow,monkeypat
 def test_activation_rejects_incompatible_checkpoint_identity(flow,field,value):
     f=flow;selector=Path(f.config['generation_path']).read_bytes()
     with f.q.atomic():f.q.set_meta('identity',{**f.q.meta('identity'),field:value})
-    with pytest.raises(RuntimeError,match='checkpoint source identity mismatch'):
+    with pytest.raises(RuntimeError,match='fresh queue identity mismatch'):
         f.m['mq_activate'](f.config,replace=True)
     assert Path(f.config['generation_path']).read_bytes()==selector
 
@@ -534,7 +666,8 @@ def test_codex_dispatch_receives_child_review_instructions(flow,monkeypatch):
     assert_child_review_instructions(instructions[0])
     assert_review_scratch_instructions(instructions[0])
     assert_review_comment_instructions(instructions[0])
-    assert f.q.job(job['id'])['stages'][0]['instructions_version']==f.m['MQ_INSTRUCTIONS_VERSION']
+    stage=f.q.job(job['id'])['stages'][0]
+    assert stage['instructions_version']==f.q.mr(11,82)['instruction_versions'][stage['session']]
 
 
 def test_codex_dispatch_forces_standard_speed_in_new_and_resumed_chats(flow,monkeypatch):
@@ -572,7 +705,8 @@ def test_claude_dispatch_receives_child_review_instructions(flow):
     assert_child_review_instructions(instructions)
     assert_review_scratch_instructions(instructions)
     assert_review_comment_instructions(instructions)
-    assert f.q.job(job['id'])['stages'][0]['instructions_version']==f.m['MQ_INSTRUCTIONS_VERSION']
+    stage=f.q.job(job['id'])['stages'][0]
+    assert stage['instructions_version']==f.q.mr(11,82)['instruction_versions'][stage['session']]
 
 
 @pytest.mark.parametrize('reviewer',['codex','claude'])
@@ -609,19 +743,35 @@ def test_invalid_review_skill_fails_before_dispatch_and_releases_fifo(flow,monke
 
 def test_new_instructions_rotate_codex_chat_preserving_previous_round(flow,monkeypatch):
     f=flow
-    # Earlier chats retain their original publication instructions.
-    with monkeypatch.context() as previous_release:
-        previous_release.setitem(f.m,'MQ_INSTRUCTIONS_VERSION',13)
-        first=automatic(f,reviewers=['codex']);f.drain()
-    original=f.q.job(first['id']);old_session=original['stages'][0]['session']
+    _,skill=installed_files(f,monkeypatch)
+    received=[]
+    request=f.m['monitor_native']
+    def native(c,method,params,**kw):
+        if method=='thread/start':received.append(params['developerInstructions'])
+        return request(c,method,params,**kw)
+    monkeypatch.setitem(f.m,'monitor_native',native)
+    first=automatic(f,reviewers=['claude','codex'])
+    f.step()
+    previous=f.m['mq_instructions']()
+    skill.write_text(skill.read_text()+'\nNew review guidance.\n')
+    f.drain()
+    original=f.q.job(first['id']);old_session=original['stages'][1]['session']
+    revision=original['stages'][0]['instructions_version']
+    assert original['outcome']=='reviewed' and f.launched==['claude','codex']
+    assert original['stages'][1]['instructions_version']==revision
+    command=next(c for c in f.service.commands if c[0]=='systemd-run')
+    assert command[command.index('--append-system-prompt')+1]==previous
+    assert received==[previous]
     old_turns=copy.deepcopy(f.turns[old_session]);old_items=copy.deepcopy(f.items)
     next_job=f.q.enqueue(11,82,source_key='later-discussion',kind='discussion',head='a'*40,
         source={'origin':'automatic','head':'a'*40},context=copy.deepcopy(f.context),reviewers=['codex'])
     f.drain()
     record=f.q.mr(11,82);stage=f.q.job(next_job['id'])['stages'][0]
     assert stage['session']!=old_session and record['chats']['codex']==stage['session']
-    assert record['instruction_versions'][old_session]==13
-    assert stage['instructions_version']==f.m['MQ_INSTRUCTIONS_VERSION']
+    assert record['instruction_versions'][old_session]==revision
+    assert stage['instructions_version']!=revision
+    assert received==[previous,f.m['mq_instructions']()]
+    assert 'New review guidance.' in received[1]
     assert f.q.job(first['id'])==original and f.turns[old_session]==old_turns
     assert {key:f.items[key] for key in old_items}==old_items
     assert len(f.q.jobs())==2 and record['reviewed_head']=='a'*40 and f.sends==[]
@@ -822,10 +972,13 @@ def test_normal_post_review_messages_are_never_queued_or_classified(flow,monkeyp
     assert source['turn_id'] not in {s['turn_id'] for s in f.q.job(job['id'])['stages']}
 
 
-def test_native_completion_preserves_original_final_and_progresses_after_restart(flow):
+def test_native_completion_preserves_original_final_and_progresses_after_restart(flow,monkeypatch):
+    _,skill=installed_files(flow,monkeypatch)
     f=flow;job,hold=native_hold(f);original=copy.deepcopy(f.q.job(job['id'])['stages'][0])
+    skill.write_text(skill.read_text()+'\nNew guidance.\n')
     source=native_answer(f)
-    reopened=f.m['MonitorQueue'](f.config)
+    reopened=f.m['MonitorQueue'](f.m['mq_config'](f.config_path))
+    assert reopened.mr(11,82)['hold']==hold
     try:f.m['mq_intake'](f.config,reopened,reopened.mr(11,82))
     finally:reopened.close()
     saved=f.q.job(job['id']);stage=saved['stages'][0]
@@ -1028,8 +1181,9 @@ def test_native_hold_observation_keeps_causal_progress_across_bounded_cycles(flo
 
 
 @pytest.mark.parametrize('provider',['codex','claude'])
-def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manual_context(flow,provider):
+def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manual_context(flow,provider,monkeypatch):
     f=flow
+    _,skill=installed_files(f,monkeypatch)
     f.context['threads']=[{'id':'original','notes':[discussion_note()]}]
     f.results[provider]=domain(outcome='question',question='Qual regra devo usar?')
     job=automatic(f,reviewers=[provider]);f.drain();hold=f.q.mr(11,82)['hold']
@@ -1042,6 +1196,7 @@ def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manua
     f.m['mq_intake'](f.config,f.q,f.q.mr(11,82));current=f.q.mr(11,82)['hold']
     assert current['question']=='Qual opção complementar usar?'
     original=f.q.job(job['id']);assert original['stages'][0]['result']['question']==hold['question']
+    skill.write_text(skill.read_text()+'\nNew round.\n')
     result=f.m['mq_restart_review'](f.config,job['id'],hold['stage_id'],'explicit new review')
     assert result['restarted'] and f.q.mr(11,82)['hold'] is None
     saved=f.q.job(job['id'])
@@ -1050,7 +1205,9 @@ def test_explicit_restart_uses_current_native_question_and_ignores_earlier_manua
     assert f.m['mq_restart_review'](f.config,job['id'],hold['stage_id'],'explicit new review')==result
     f.context['threads']=[]
     f.results[provider]=domain();f.drain()
-    assert f.q.job(job['id'])['state']=='completed'
+    done=f.q.job(job['id'])
+    assert done['state']=='completed'
+    assert done['stages'][0]['instructions_version']!=original['stages'][0]['instructions_version']
 
 
 

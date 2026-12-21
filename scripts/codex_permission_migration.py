@@ -246,7 +246,7 @@ def quiescent(authority, *, client_executables, consumer_scripts, allowed_reader
     script_paths = {str(Path(path).resolve(strict=True)) for path in consumer_scripts}
     support = _monitor_support()
     queue_path = Path(authority.config['queue_file'])
-    if queue_path.exists():
+    if authority.config.get('generation') or queue_path.exists():
         queue = support['MonitorQueue'](authority.config, readonly=True)
         try:
             if any(job['state'] == 'running' for job in queue.jobs()):
@@ -390,14 +390,10 @@ def monitor_sources(config):
         # Read again after witnessing the referenced analysis file, so a source
         # replacement during the first load cannot bind stale derived values.
         current = _monitor_support()['mq_config'](path)
-    if current['generation_status']=='needs_activation':
-        raise RuntimeError('monitor activation is required before preparing permission migration')
     sources.append(witness(Path(current['generation_path'])))
     current = _monitor_support()['mq_config'](path)
-    if current['generation_status']=='needs_activation':
-        raise RuntimeError('monitor activation is required before preparing permission migration')
     for key in ('codex_home', 'queue_file', 'state_file', 'gitlab_url',
-                'generation_path', 'generation_status', '_queue_base_file',
+                'generation_path', 'generation_status', 'generation', '_queue_base_file',
                 '_socket_alias', 'analysis_config'):
         if current.get(key) != config.get(key):
             raise RuntimeError('monitor configuration selection changed; prepare again')

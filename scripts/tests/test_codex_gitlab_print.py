@@ -13,19 +13,17 @@ from test_codex_gitlab_periodic import enqueue, quiet_scan
 
 def test_claude_reobservation_keeps_version_saved_at_launch(flow,monkeypatch):
     f=flow;job=enqueue(f)
-    with monkeypatch.context() as previous_release:
-        previous_release.setitem(f.m,'MQ_INSTRUCTIONS_VERSION',13)
-        assert f.step()
+    assert f.step()
     stage=f.q.job(job['id'])['stages'][0];session=stage['session']
-    assert stage['instructions_version']==13
-    assert f.q.mr(11,82)['instruction_versions'][session]==13
+    version=stage['instructions_version']
+    assert version and f.q.mr(11,82)['instruction_versions'][session]==version
 
-    monkeypatch.setitem(f.m,'MQ_INSTRUCTIONS_VERSION',14)
+    monkeypatch.setitem(f.m,'mq_instructions',lambda:pytest.fail('reread instructions on recovery'))
     assert f.step()
 
     observed=f.q.job(job['id'])['stages'][0]
-    assert (observed['session'],observed['state'],observed['instructions_version'])==(session,'succeeded',13)
-    assert f.q.mr(11,82)['instruction_versions'][session]==13
+    assert (observed['session'],observed['state'],observed['instructions_version'])==(session,'succeeded',version)
+    assert f.q.mr(11,82)['instruction_versions'][session]==version
     assert f.launched==['claude']
 
 

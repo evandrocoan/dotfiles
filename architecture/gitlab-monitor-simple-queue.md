@@ -23,18 +23,24 @@ recognition only; ordinary manual GitLab MCP use remains independent.
 
 ### Current-only updates and publication ownership
 
-One active generation owns automatic work. Explicit operator activation allocates a new identity
-and fresh queue filename in the stable queue directory. A fingerprint binds the current CLI,
-shared review skill and configured reviewer/model/effort selection. A mismatch prevents queue
-access and automatic dispatch; status reports that activation is required. Returning to a previous
-configuration still allocates a new identity and never reselects an archived database. The stable
-consumer/work locks serialize activation and dispatch; health stays at the same directory. Prepare
-the unique database under those locks before publishing the selector, fsync its file before rename,
-and fsync the parent directory before reporting activation. Bind the database identity to that
-generation. A changed selection while acquiring ownership rejects without queue access.
-Revalidate current selection under ownership and immediately before native launch.
+One active generation owns automatic work. Compatible CLI, review skill, reviewer, model and
+effort changes keep the selected queue, pending work, native questions, retries and coverage.
+A file edit cannot establish storage incompatibility. Requiring a new generation for such edits
+would interrupt reconciliation and could repeat public comments. The selector identifies a
+database by its unique ID. Preserve any stored fingerprint as opaque identity data. Never
+recompute identity from program bytes, prompts or launch preferences. Check the exact stored
+identity, current schema, GitLab origin, native home, required tables and epoch before use.
+Refuse a missing, empty or incompatible selected store. Never initialize it during ordinary use.
+Preflight reports queue and client checks separately. Neither reserves work.
 
-Updates abandon previous native tasks, questions, chats and uncertain publications. Under the same
+Only initial setup or explicit operator replacement allocates a fresh identity and database.
+Keep the stable consumer and work locks, queue directory and health location. Check selection
+under ownership and immediately before dispatch. A change of configuration during preparation
+cannot authorize a stale launch. Prepare the database before publishing its selector, fsync the
+selector file before rename and fsync the parent directory before reporting activation.
+
+Explicit replacement abandons previous native tasks, questions, chats and uncertain publications.
+Under the same
 locks, activation reads MR checkpoints, latest authenticated inventory observations and genuine
 outstanding automatic admissions from the immediately selected current schema, authenticating its
 origin, native home and exact generation identity. Preserve observation separately from actual
@@ -322,7 +328,7 @@ A real newer-head review settles the original work without credit for its admitt
 Current direct publication uncertainty remains the native reviewer's read-back responsibility.
 
 Only the active generation's native holds are observed. The monitor has no assessment JSON,
-repair classifier or completed-chat human producer. A generation update abandons its old holds
+repair classifier or completed-chat human producer. Explicit generation replacement abandons its old holds
 without manufacturing answers. Native user-channel clients are trusted locally, not proof of
 physical typing.
 
@@ -387,8 +393,13 @@ projected with `jmespath`, or missing. Passive observation grants no authority t
 
 ## Instructions and scheduling
 
-One concise common instruction producer initializes newly created chats. Preserve original chat
-IDs and source bytes when later rounds require fresh chats. Do not update loaded historical chats or depend on
+Capture the effective common instructions at first dispatch preparation in a round. Reuse
+the current revision when the exact text matches and assign a new identity when it changes.
+Both reviewers and selective retries keep the round's snapshot. A deliberate round reset
+takes a fresh snapshot. If an existing round has no snapshot, capture it for the next unissued
+work without relabeling issued stages or inferring past text from a version. Start a new
+Codex chat when the revision differs. Preserve original chat IDs and source bytes for recovery.
+Do not update loaded historical chats or depend on
 runtime instruction replacement. Verify creation and cold-resume model input with the installed
 binary and a local fixture provider. Saved settings alone do not prove instruction inclusion.
 No production model turns or artificial public writes are validation evidence.
@@ -397,8 +408,9 @@ For monitor-dispatched stages the configured model and effort, including intenti
 client settings, are already the operator's sufficient selection. Shared instructions and exact
 stage input carry this delegation; native launch uses that stage's selection. Do not introduce
 model-choice holds before admitted work. Current native holds still require their real sufficient
-answers; manual chats and domain-question policy are unchanged. Updates require a fresh active
-generation as defined above, never a new renderer alongside an old one.
+answers. Manual chats and domain-question policy are unchanged. Keep admitted reviewer order.
+Use current selection for unprepared stages and retain a prepared stage's saved model and effort.
+A compatible update must still validate the original input with the single current renderer.
 
 The sole saved native message and frozen context govern dispatch, native identity, continuation
 and recovery within that generation. Explicit operator restart discards selected current rounds
@@ -418,8 +430,7 @@ Native reviewers outlive the bounded cycle. Claude print services independently 
 execution and runtime limit; the monitor unit retains its process-only stop policy for existing
 issued reviewers. Deadline expiry alone never proves termination. Completion and human-answer observation occur on subsequent triggers,
 including outside inventory hours. Immediate progression means within a ready
-bounded cycle rather than continuous polling. Queue identity, holds and reviewed checkpoints remain unchanged. Cadence/window changes retain current work; runtime, shared-rule or launch-selection changes require
-a fresh generation. Idle coordination uses no model.
+bounded cycle rather than continuous polling. Queue identity, holds and reviewed checkpoints remain unchanged. Cadence, window and compatible runtime or selection changes retain current work. Idle coordination uses no model.
 
 Current configuration removal denies new observation, enqueue, reservation, operation intent and
 native start, including from stale cached config. Already-issued sends retain bounded receipt/
@@ -510,15 +521,15 @@ authority; startup still performs its own coordinated validation.
 
 ## Transition and traceability
 
-The active generation exclusively owns automatic scheduling. Activation transfers only current
+The active generation exclusively owns automatic scheduling. Explicit replacement transfers only current
 MR checkpoints, inventory observations and eligible canonical pending admissions from its selected
 current-schema database, never historical schemas or native execution contracts, and never edits
 native history. Before replacement, exclude exact
 owned native executions and their recorder; keeping the timer or consumer inactive alone is
 insufficient. Preserve raw previous files as evidence outside runtime readers. Public GitLab
 threads remain review input, including closed dispositions. The first inventory retains proven
-code coverage and admits changes after the preserved observation. Configuration rollback also
-creates a fresh activation, without replaying historical discussions.
+code coverage and admits changes after the preserved observation. Reverting compatible settings
+keeps the active queue. Never reselect an archived database.
 
 One normalized configuration reader selects the active identity. Codex chats are created lazily
 per MR; folder changes within the generation also use fresh chats without rewriting old ones.
@@ -542,7 +553,8 @@ Shared native server lifetime is independent of queue activation.
 | Independent operational alerts | Bounded health export, `scripts/codex_monitor_alert.py`, separate user timer and private delivery state | `scripts/tests/test_codex_monitor_alert.py`: caught failures, busy and incomplete cycles, scoped recovery, terminal retries, validated MR retirement and holds, startup/suspend, stale evidence, bounded delivery and reminders across restarts |
 | Static desktop bootstrap preparation | Shared lifecycle backend before cold native start; existing-server validation remains read-only | Actual preparation-helper protection for app-tool options only, TOML/comment preservation, private backup, no-op and failure/concurrency/path denials; installed absent/false-config cold start and effective native/GUI/tool verification; no permission-default edit at launch |
 | Operator permission-profile migration | Separately authorized external applicator reusing the lifecycle cold-start authority; explicit reviewer policies and manual defaults stay with their existing owners | Fresh layer/requirement and GUI/CLI/automatic-work quiescence evidence before publication, sealed source/artifact identities, private exact backup/read-back/guarded recovery, installed default filesystem/network/approval behavior without selection overrides, historical scope continuity and explicit concurrent role selection; `scripts/codex_permission_migration.py` and its focused cold/reader/operator regression tests |
-| Fresh tasks and actual pending changes | `mq_activation_state`, ordinary enqueue, `MonitorQueue.finish` and `mq_inventory` | `test_codex_gitlab_direct.py`: quiet missing history, activation/rollback without native contracts, pending code/coalesced discussion before-images, independent peer coverage, later changes after holds/retries/operator restart, post-launch comments and source/config identity rejection |
+| Compatible updates and readiness | `mq_generation`, `mq_open_queue`, `mq_admit`, `mq_preflight` and both dispatchers | `test_codex_gitlab_direct.py` and `test_codex_gitlab_print.py` cover continuity, invalid stores, client diagnostics, instruction rotation and original revision recovery with simulated providers |
+| Fresh tasks and actual pending changes | `mq_activation_state`, ordinary enqueue, `MonitorQueue.finish` and `mq_inventory` | `test_codex_gitlab_direct.py`: quiet missing history, explicit replacement without native contracts, pending code/coalesced discussion before-images, independent peer coverage, later changes after holds/retries/operator restart, post-launch comments and source/config identity rejection |
 | Visible native requests  | Current stage input, native dispatch, validation and continuation | Exact message/context, old-format rejection, large Claude stdin, pre-exec failure and installed-client delivery checks |
 | Explicit full-round restart  | Operator control, original native question, existing queue and intake | Native-answer frontier/races, late replies, exact target, fresh complete review/chat, FIFO/history preservation and rejection controls |
 | Explicit MR abandonment | `mq_restart_mr`, durable operator authority and native termination | `test_codex_gitlab_restart_mr.py`: multi-job/head reset, unknown delivery, native denials, rollback, concurrency, idempotence, inventory and real worker progression |

@@ -492,6 +492,13 @@ def test_running_automatic_obligation_denies_without_queue_writes(migration, sha
     assert Path(config['queue_file']).read_bytes() == before
     assert target.read_bytes() == SOURCE
 
+    Path(config['queue_file']).unlink()
+    config['generation'] = {'id': 'selected'}
+    with migration.MonitorColdStart(config, [sys.executable]) as owner:
+        with pytest.raises(RuntimeError, match='selected monitor queue is missing'):
+            migration.quiescent(owner, client_executables=[], consumer_scripts=[])
+    assert not Path(config['queue_file']).exists() and target.read_bytes() == SOURCE
+
 
 @pytest.fixture
 def isolated_migration(tmp_path, monkeypatch):
@@ -871,14 +878,16 @@ def test_generation_activation_invalidates_prepared_permission_migration(operato
     assert set(artifact.glob('reader-*'))==readers
 
 
-def test_permission_preparation_refuses_mismatched_generation_without_opening_queue(operator,monkeypatch):
+def test_permission_preparation_retains_selector_across_model_change(operator,monkeypatch):
     migration,target,_,_=operator
     support=migration._monitor_support()
     path=target.parent.parent/'monitor.json'
-    support['mq_activate'](support['mq_config'](path),replace=True)
+    before=support['mq_activate'](support['mq_config'](path),replace=True)
     raw=json.loads(path.read_text());raw['model']='new-model';path.write_text(json.dumps(raw))
     config=support['mq_config'](path)
-    assert config['generation_status']=='needs_activation'
+    assert config['generation_status']=='current' and config['generation']==before['generation']
     monkeypatch.setitem(support,'MonitorQueue',lambda *a,**kw:pytest.fail('opened prior queue'))
-    with pytest.raises(RuntimeError,match='activation'):
-        migration.monitor_sources(config)
+    sources=migration.monitor_sources(config)
+    assert config['generation_path'] in {entry['path'] for entry in sources}
+    with pytest.raises(RuntimeError,match='selection changed'):
+        migration.monitor_sources({**config,'generation':{'id':'stale'}})

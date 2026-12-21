@@ -99,7 +99,11 @@ original event lineage and freezing membership at reservation. Every configured 
 in order after success or any terminal failure; retry only failed reviewers. There is no quota
 classifier, fallback reviewer or extra classification call.
 
-Updates use one current runtime and task contract. Explicit activation creates a fresh identity
+Compatible CLI, skill and model changes retain the selected queue, held questions, retries
+and coverage. Validate the store's identity and schema independently of file edits. Never
+recreate a missing or empty selected database during use. Freeze effective instructions for
+both reviewers and retries in a round. Rotate Codex chats when the instructions change.
+Preserve each prepared stage's model and input. Explicit activation creates a fresh identity
 and task queue, new chats, current instructions and the configured model. It preserves completed
 MR code checkpoints, each reviewer's independent coverage, latest inventory observations and
 genuine outstanding automatic change admissions from the selected current schema. Missing note
@@ -112,8 +116,8 @@ format readers, schema adapters, migration or old native-task resumption. Exclud
 execution before replacing its runtime, including Claude's exit recorder. Keep unrelated
 processes and manual chats untouched. Historical files remain evidence outside active intake;
 old native tasks, questions and uncertain publications are abandoned. Duplicate comments from
-this transition are accepted. A model/configuration rollback creates another fresh generation,
-never reselects an archived queue. Keep the consumer/work locks and health location stable.
+this transition are accepted. Reverting compatible settings keeps the active queue.
+Never reselect an archived queue. Keep the consumer/work locks and health location stable.
 Status and launcher diagnostics remain observational across a generation mismatch.
 
 Agents investigate and publish directly through ordinary GitLab MCP. Both read complete current

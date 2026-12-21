@@ -1639,6 +1639,17 @@ def test_stop_blocks_malformed_review_state(launcher, independent, failure):
     assert process.poll() is None and not record.exists()
 
 
+def test_stop_refuses_missing_selected_queue(launcher, independent):
+    config, _, process, runtime, _ = independent
+    config = stop_config(config)
+    config['generation'] = {'id': 'selected'}
+    manager, record = fake_native_manager(config, process, runtime)
+    with pytest.raises(RuntimeError, match='selected monitor queue is missing'):
+        launcher['monitor_stop_server'](config, manager)
+    assert process.poll() is None and not record.exists()
+    assert not Path(config['queue_file']).exists()
+
+
 def test_stop_excludes_consumer_dispatch_through_native_exit(launcher, independent, monkeypatch):
     config, _, process, runtime, _ = independent
     config = stop_config(config)
