@@ -97,13 +97,14 @@ Never embed information that will silently become stale as the code evolves:
 
 Use qualitative language for quantities so documentation remains accurate as
 the code evolves. Never reproduce content merely to support another consumer.
-Use an import, include, relative symlink, or authoritative pointer instead. When
-the authoritative owner is already always loaded for the same reader, such as
-the global agent instructions for any shared skill, remove the copy without
-adding a pointer; point only at content that is not guaranteed to be in
-context. If the consumer supports none of these mechanisms, report the
-compatibility limitation rather than creating another manually synchronized
-source.
+Use an import, include, relative symlink, or authoritative pointer instead. Omit the pointer
+only if the reader already loads the source whenever the rule applies. If the consumer
+supports none of these mechanisms, report the compatibility limitation rather than creating
+another manually synchronized source.
+
+Shared skills must work without a global `AGENTS.md` or other personal instructions. Before
+removing an essential rule, verify that an equivalent rule remains in the skill itself or
+in a bundled reference the skill loads whenever the rule applies.
 
 ## Use immutable source evidence
 
@@ -262,13 +263,12 @@ links against the rendered headings and verify that tables, numbered steps and e
 intended. For discrepancies outside the edit scope, report where they occur and how they affect the
 reader.
 
-Keep the normative rule in its owner. Remove redundant copies only after verifying
-that each affected consumer loads that owner when the rule applies; otherwise use
-a supported reference or import before removing the copy. Update stale examples
-and retain distinct enforcement checks and operational recipes. Follow **Keep
-content durable** for owners already guaranteed to be in context. If two owners
-still prescribe incompatible behavior, resolve the policy choice before editing
-instead of choosing precedence silently.
+Keep the normative rule in its owner. Before removing a copy, follow
+[Keep content durable](#keep-content-durable) and verify that each affected consumer loads
+the rule when it applies, directly or through a supported reference or import. Update stale
+examples and retain distinct enforcement checks and operational recipes. If two owners still
+prescribe incompatible behavior, resolve the policy choice before editing instead of choosing
+precedence silently.
 
 This is the consistency check for the affected text during ordinary authoring and
 review, not an additional full audit or independent-review requirement. Architecture
