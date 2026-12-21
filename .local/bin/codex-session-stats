@@ -4445,6 +4445,18 @@ def mq_claude_observe(config, stage):
 
 
 
+def mq_empty_preparation(stage):
+    return (stage.get('delivery')=='prepared' and stage.get('input')==''
+            and not any(k in stage for k in ('input_format','input_context','input_digest'))
+            and not any(stage.get(k) for k in ('session','turn_id','unit','transport','manifest_digest')))
+
+
+def mq_failed_before_input(stage):
+    """Only a proven pre-dispatch failure has no input or publications to collect."""
+    return (stage.get('state')=='failed' and (stage.get('error') or {}).get('not_started') is True
+            and mq_empty_preparation(stage) and not stage.get('source_id') and not stage.get('invocation'))
+
+
 def mq_input_context(queue,stage):
     data=stage.get('input_context')
     if (stage.get('input_format')!='current' or not isinstance(data,dict)
@@ -4939,6 +4951,7 @@ def mq_order_note_versions(rows):
 
 def mq_native_gitlab_calls(config,queue,stage):
     """Read only exact registered native ancestry, never infer a send from final prose."""
+    if mq_failed_before_input(stage):return []
     mq_verify_input(queue,stage)
     if not stage.get('session'):return []
     if stage['reviewer']=='codex':
@@ -5614,11 +5627,7 @@ def mq_step(config,queue):
         scoped = mq_workspace_config(scoped,job)
     if job['stages'] and job['stages'][-1]['state']=='running':
         stage = job['stages'][-1]
-        empty_preparation = (stage['delivery']=='prepared' and stage.get('input')==''
-            and not any(k in stage for k in ('input_format','input_context','input_digest'))
-            and not any(stage.get(k) for k in ('session','turn_id','unit','transport','manifest_digest'))
-)
-        if not empty_preparation:mq_verify_input(queue,stage)
+        if not mq_empty_preparation(stage):mq_verify_input(queue,stage)
         if stage['delivery']=='prepared':
             return mq_launch_stage(scoped,queue,job,stage)
         expired = mq_stamp() >= stage.get('review_deadline',stage['started_at']+config['review_timeout_seconds'])
@@ -6045,7 +6054,7 @@ def mq_retired_marker(queue,job):
         if stage.get('session') and stage.get('reviewer'):
             reference = {'provider':stage['reviewer'],'session':stage['session']}
             if reference not in sessions:sessions.append(reference)
-        if isinstance(stage.get('input'),str):
+        if isinstance(stage.get('input'),str) and not mq_failed_before_input(stage):
             input_digests.append(hashlib.sha256(stage['input'].encode('utf-8')).hexdigest())
             data = mq_input_context(queue,stage)
             hold = data.get('hold')

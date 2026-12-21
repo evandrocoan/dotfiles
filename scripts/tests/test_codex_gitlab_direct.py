@@ -740,6 +740,38 @@ def test_invalid_review_skill_fails_before_dispatch_and_releases_fifo(flow,monke
     assert f.q.job(following['id'])['outcome']=='reviewed'
     assert f.launched==[reviewer]
 
+    monkeypatch.setitem(f.m,'mq_stamp',lambda:retry['retry_at']+1)
+    f.drain()
+    f.m['mq_observe_direct_stages'](f.config,f.q)
+    done=f.q.job(job['id'])
+    assert (done['state'],done['outcome'])==('completed','reviewed')
+    assert f.launched==[reviewer,reviewer]
+    first,second=done['stages']
+    assert first['state']=='failed' and second['state']=='succeeded'
+    assert f.q.meta('output_observation:'+first['id']) is None
+    assert first['output_collected'] and second['output_collected']
+    f.m['mq_rotate_jobs'](f.q,0)
+    assert f.q.job(job['id']) is None
+    marker=f.q.retired_job('direct-code')
+    assert marker['stage_ids']==[first['id'],second['id']]
+    assert marker['sessions']==[{'provider':reviewer,'session':second['session']}]
+    assert len(marker['input_digests'])==1
+
+
+@pytest.mark.parametrize('evidence',[{'error':{}},{'session':'unknown'},{'input_context':{}},
+                                     {'delivery':'sending'},{'source_id':'sent'},{'invocation':'started'}])
+def test_empty_failed_stage_requires_proof_it_never_started(flow,evidence):
+    f=flow
+    automatic(f,reviewers=['codex'])
+    job=f.q.reserve({11})
+    stage=f.q.stage_start(job,'codex','')
+    f.q.stage_end(job,stage['id'],error={'not_started':True},terminal=True)
+    stage.update(evidence)
+    with pytest.raises(RuntimeError,match='immutable reviewer input'):
+        f.m['mq_native_gitlab_calls'](f.config,f.q,stage)
+    with pytest.raises(RuntimeError,match='immutable reviewer input'):
+        f.m['mq_retired_marker'](f.q,job)
+
 
 def test_new_instructions_rotate_codex_chat_preserving_previous_round(flow,monkeypatch):
     f=flow
