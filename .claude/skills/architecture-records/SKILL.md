@@ -40,8 +40,8 @@ When this skill applies, do not mark a record implemented, approve the architect
 or hand off the documentation while any applicable gate is violated. Correct the
 artifact or move the misplaced information to its authoritative owner first. A
 repository convention may make these gates stricter; it may not weaken them.
-Plan, review, audit, model, and effort recommendations remain user choices under the global
-instructions. These artifact requirements do not make an unselected process mandatory.
+Plan, review, audit, model, and effort recommendations remain user choices. These artifact
+requirements do not make an unselected process mandatory.
 
 ## Workflow
 
@@ -80,6 +80,22 @@ whatever the code currently does. If implementation diverges, correct the code a
 its protection to match the approved record. Change the record first only when a
 deliberate architecture decision changes the approved design, following section 7a;
 never rationalize a defect by rewriting the plan after the fact.
+
+#### Review findings against recorded decisions
+
+Reviewers only read and report. Consult the applicable records and cite the approved decision for
+the scope and phase under review. Reopen it only for material new evidence, a changed premise, or
+an explicit user request. Report a deviation as such without asking the user to repeat the choice.
+
+For each finding, the implementer identifies options that establish or change a durable decision.
+State which record each such choice authorizes updating or creating and what it will say. Check
+the user's actual answer against section 2, including a decision to keep current behavior. Cite
+an existing decision without duplicating it. Ask only for missing authorization or rationale.
+
+Once authorized, the implementer records the decision, scope, rationale and rejected alternatives
+in the governing record, even if no code changes. Recording alone never authorizes implementation.
+Verify unchanged behavior before describing it as current. Follow section 7a for changes to an
+approved design. Keep finding IDs, one-off details and unconfirmed hypotheses in the task or MR.
 
 ### 2a. Hand off implementation planning
 
@@ -321,9 +337,10 @@ Check that the execution route carries affected guarantees through prerequisites
 of the changed path. This checks the handoff, not completed code; selected independent review
 and author implementation closure follow their own gates.
 
-The session that conducted the discussion makes authorized recording before handing the record
-and any selected plan to an implementing session, because it holds the decision's reasons.
-Section 11 says which checks apply. Tell the implementer which records were amended.
+For review findings, pass the decision, reasons and recording authority to the implementer, who
+records it before dependent work. For other discussions, the session that holds the reasons
+records the authorized decision before handing off the record and any selected plan. Apply
+section 11 and identify the amended records at handoff.
 
 While both texts coexist, the current rule stays in force for every consumer, and the
 amendment or the `Proposed` record prescribes only the authorized future work. Partial progress

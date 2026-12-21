@@ -63,12 +63,13 @@ the task's difficulty and risk support those choices. Keep an explicitly selecte
 and verify the acting setting for each role rather than inferring it from another agent's setting.
 
 When selected, the coordinator gives the independent reviewer the user request, applicable
-instructions, any plan, repository baseline, and relevant diff without an intended verdict. The
+instructions and architecture records, any plan, baseline and diff without an intended verdict. The
 reviewer reports findings without editing the checkout. The coordinator evaluates and reports all
-findings, including disagreements; after the user's individual decisions, Claude implements only
-approved corrections. After a material correction, repeat affected validation and any selected
-closure review before claiming completion. Keep these reviews within the ownership rules of this
-workflow.
+findings, including disagreements, for individual user decisions. For architectural choices, follow
+`architecture-records` on review findings. Claude records authorized decisions even without code
+changes and implements only approved corrections. After a material correction, repeat affected
+validation and any selected closure review before claiming completion. Keep these reviews within
+the ownership rules of this workflow.
 
 ## Execute the isolated CLI workflow
 

@@ -276,12 +276,11 @@ Here, local means effects remain confined to the working tree or an isolated dev
 environment, with no external or production mutation. Reversible means the intended operation has
 no credible data-loss or recovery hazard.
 
-Before a selected high-risk plan review, read the reviewer selection and pre-edit rules in
-[reviews and completion](references/closure.md). Use that reference for every user-selected
-independent review, including direct work without a plan. Domain reviews and formal author audits
-remain user choices; substantive validation and authorization still apply. An existing plan retains
-its highest risk classification for recommendations on material continuations; that classification
-does not impose an audit or override the user's revocable review choice.
+Read [reviews and completion](references/closure.md) before a selected review or audit and
+when handling findings or the user's decisions, with or without a plan. Domain reviews and formal
+author audits remain user choices. Substantive validation and authorization still apply. An
+existing plan retains its highest risk classification for recommendations on material continuations.
+That classification does not impose an audit or override the user's revocable review choice.
 
 ## Build an executable sequence
 

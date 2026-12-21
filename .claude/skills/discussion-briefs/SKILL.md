@@ -121,8 +121,9 @@ its items in one sequence keeps that numbering.
 Number alternatives within each decision or work item so the user can answer with its identifier
 and option, such as `D1: 2` or `T1: 1`, or customize the answer in their own words. Keep option
 meanings stable while the item is open; make revisions explicit. An unambiguous answer identifies
-the decision under **Record decisions and promote them**; it does not also authorize promotion or
-implementation. Keep existing item identifiers when presenting the choices in chat.
+the decision under **Record decisions and promote them**. For a review finding, include the
+proposed architectural decision and its target record in any option that authorizes recording.
+Keep existing item identifiers when presenting the choices in chat.
 
 When an item corresponds to a stage or requirement of the governing plan or record, cite that
 identifier inside the item's text together with what it means. Give every such identifier, acronym,
@@ -156,13 +157,15 @@ about an option are not decisions. Name each newly recorded decision in the chat
 misreading is caught at once. Mark an item that waited on other people or on access `resolvido`
 when the dependency arrives; it needs no user decision.
 
-A decision changes only the brief. In the turn that states it, mark the item `decidido` with the
-marker `registro pendente`, and change no plan, architecture record, issue, or code. When the
-decision contradicts an approved plan or record, say so in the chat reply and wait.
+A decision alone changes only the brief. Mark it `decidido` with `registro pendente`. Flag any
+conflict with an approved plan or record outside the user's authorization and wait.
 
-Promote a decision only on the user's explicit instruction to record it, such as "registre as
-decisões". Promotion records the decision in every owner it has, and you name those owners in the
-chat reply. A durable design decision belongs to the architecture record that governs it, the
+Promote a decision only on explicit instruction, such as "registre as decisões". Selecting a
+review option that explicitly includes recording already instructs the implementer to record
+that decision in the named record. Recording grants no implementation authority. Follow each
+owner's procedure, update every authorized owner and name them in the chat reply.
+
+A durable design decision belongs to the architecture record that governs it, the
 execution sequence belongs to a user-selected implementation plan, and an issue owns what it
 tracks. An owner is a document that records decisions; code or skill text to be changed is a
 work target, not an owner. A declined plan is not an owner and does not keep a marker pending.
@@ -173,6 +176,7 @@ While an owner has not received the decision, keep `registro pendente` in the it
 with the reason, do not conclude the brief, and say in the chat reply what was left out and why. A
 brief that reads as concluded while an owner still holds the old text hides the gap from the user.
 
+For durable decisions from review, use `architecture-records` even when code stays unchanged.
 When the decision changes an approved architecture record, that record is one of its owners.
 Load `architecture-records` section 7a and use its recording, maintenance, review, and handoff
 sequence for the selected execution route. It owns that procedure for both planned and direct work.

@@ -16,6 +16,10 @@ Open the actual files before the corresponding work so their instructions are av
 
 ## Decide what deserves a comment
 
+Consult applicable architecture records. Cite the governing decision when assessing deviations.
+Reconsider the design only for material new evidence, a changed premise or an explicit user
+request. This never reopens a closed discussion or authorizes editing the record.
+
 Publish findings that help the author decide or act. State what fails or can improve, under which
 conditions it matters, what evidence supports it, and the smallest useful correction or next step.
 Prioritize observed consequences, affected users or workflows, regression risk and confidence in

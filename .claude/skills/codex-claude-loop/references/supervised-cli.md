@@ -344,8 +344,9 @@ repository-prescribed environment and inspect their actual results. Codex may in
 authorized checks when useful or required by governing skills; that rerun does not replace Claude's
 assigned test execution. Inspect the outcome of any selected Claude-side review; it does not
 replace a separately selected Codex-side review or the coordinator's author checks.
-After the user's individual decisions, give Claude only concrete task findings and corrections
-approved for implementation, without identifying a later reviewer or promising another review.
+After the user's individual decisions, give Claude only approved corrections and authorized
+architecture updates, with the decisions, reasons and scope needed for each. Do not identify
+a later reviewer or promise another review.
 When findings expose a recurring defect class, present the proposed wider correction for the
 user's decision before assigning it. Include the approved invariant and adjacent cases in Claude's
 task rather than passing one variant at a time without context.
@@ -363,7 +364,7 @@ reconcile the old session and effects under **Isolate Claude's task context** be
 After the coordinator verifies the result, obtain any selected independent closure review
 before declaring its dependent phase complete. Do not add a substitute author audit or second
 reading when no review was selected.
-Present actionable findings to the user first; send only approved corrections to the same Claude
+Present actionable findings to the user first. Send the authorized work above to the same Claude
 session, then repeat invalidated checks and any selected closure review after material corrections.
 Continue supervising until Codex verifies
 completion or a concrete blocker appears: a missing user decision or prerequisite, denied

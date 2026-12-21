@@ -4,6 +4,11 @@
 
 Identify the reviewer's actual settings. Recommend a capable model different from the advisor.
 
+A reviewer reads and reports; it never edits or delivers. In every review or audit, consult
+applicable architecture records. Cite the decision governing the scope and phase. Reopen it only
+for material new evidence, a changed premise, or an explicit user request. Report implementation
+drift against that decision without asking the user to choose the design again.
+
 Start each authorized independent review in a fresh reviewer context, including a new phase or
 materially different scope in the same project. In Codex, call `spawn_agent` with
 `fork_turns: "none"`. Pass the original request and decisions, applicable instructions and
@@ -18,9 +23,16 @@ Before pausing for decisions on findings, the implementer must
 [commit verified work](../../git-delivery/SKILL.md#isolate-the-implementation-before-a-review-pause)
 without waiving outstanding checks.
 
-Present findings for individual user decisions before corrections or further implementation.
-Record each decision, its reason when supplied, and the changes approved by the user. Undecided
-items remain pending. A reviewer reads and reports; it never edits or delivers.
+The implementer presents each finding for a decision before corrections or further implementation.
+For each option that would establish or change a durable design decision, including keeping current
+behavior, name the architecture record and state exactly what selecting it authorizes recording.
+Separate that permission from any code change. Undecided items remain pending.
+
+On each reply, the implementer checks the actual choice for lasting design impact. Cite an existing
+decision without duplicating it. For a new or changed decision, obtain any missing recording
+permission and use `architecture-records` to record its scope, rationale and rejected alternatives
+before dependent work, even if no code changes. Keep each outcome, reasons supplied, approved
+changes, incidental details and unconfirmed hypotheses in the task or merge request.
 
 Use the selected timing:
 
@@ -37,8 +49,8 @@ read-only reviewer does not itself trigger a multiple-implementer plan recommend
 
 ## Checks shared by all routes
 
-Before completion, verify that the task's actual process choices and chronology comply with the
-global instructions loaded by the entrypoint. Check the presentation and user release against
+Before completion, verify that the task's actual process choices and chronology comply with
+applicable instructions. Check the presentation and user release against
 [proposal approval](../SKILL.md#present-the-proposal-and-wait-for-approval), including any material
 revision. A plan-only deliverable has no implementation release.
 
