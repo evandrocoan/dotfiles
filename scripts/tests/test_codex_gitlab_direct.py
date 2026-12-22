@@ -208,6 +208,44 @@ def test_preflight_reports_missing_queue_separately_from_clients(flow,monkeypatc
     assert not f.q.path.exists()
 
 
+@pytest.mark.parametrize('contents,authenticated',[
+    ('{"id":',True),
+    ('{"id":"invalid"}',True),
+    ('{"id":',False),
+])
+def test_preflight_reports_invalid_selector_and_client_status(flow,monkeypatch,capsys,contents,authenticated):
+    import sys
+    f=flow
+    inventory_api(f,monkeypatch)
+    selector=Path(f.config['generation_path'])
+    selector.write_text(contents)
+    before=set(selector.parent.iterdir())
+    checked=[]
+    def native(config,method,params):
+        assert (method,params)==('account/read',{'refreshToken':False})
+        checked.append('codex')
+        return {'account':{'type':'chatgpt'}}
+    def claude(config):
+        checked.append('claude')
+        if not authenticated:raise RuntimeError('Claude is not authenticated')
+    monkeypatch.setitem(f.m,'monitor_native',native)
+    monkeypatch.setitem(f.m,'mq_claude_preflight',claude)
+    args=['codex-session-stats','monitor-gitlab','--config',str(f.config_path)]
+    monkeypatch.setattr(sys,'argv',args+['preflight','--check-only'])
+    assert f.m['mq_main']()==1
+    report=capsys.readouterr()
+    assert not report.err
+    result=json.loads(report.out)
+    assert not result['ready'] and not result['queue_ready'] and not result['writes_performed']
+    assert 'active-generation.json' in result['queue_error']
+    assert result['clients_ready'] is authenticated and sorted(checked)==['claude','codex']
+    if not authenticated:assert result['clients_error']=='Claude is not authenticated'
+    monkeypatch.setattr(sys,'argv',args+['status'])
+    assert f.m['mq_main']()==1
+    assert capsys.readouterr().err
+    assert selector.read_text()==contents and set(selector.parent.iterdir())==before and not f.launched
+
+
 @pytest.mark.parametrize('mode',[0o750,0o755])
 def test_preflight_rejects_shared_queue_directory_without_changing_it(flow,monkeypatch,mode):
     f=flow

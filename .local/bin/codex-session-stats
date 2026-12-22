@@ -3336,7 +3336,7 @@ def mq_write_generation(path,value):
     finally:temporary.unlink(missing_ok=True)
 
 
-def mq_config(path, *, diagnostic=False):
+def mq_base_config(path, *, diagnostic=False):
     # Read existing configuration, not predecessor state or historical chat maps.
     monitor_private(path)
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as stream:
@@ -3372,7 +3372,11 @@ def mq_config(path, *, diagnostic=False):
     # Keep the cycle's selection separate from an interrupted stage's saved model.
     config['_launch_selection']=(tuple(config['reviewers']),config.get('model'),
         config.get('effort'),config['claude_model'],config.get('claude_effort'))
-    return mq_generation(config)
+    return config
+
+
+def mq_config(path, *, diagnostic=False):
+    return mq_generation(mq_base_config(path,diagnostic=diagnostic))
 
 
 def mq_repositories(config):
@@ -6624,7 +6628,11 @@ def mq_preflight(config):
             monitor_private(Path(config['queue_file']).parent,directory=True)
         except RuntimeError as failure:
             raise RuntimeError('queue directory: '+str(failure)) from failure
-        queue = MonitorQueue(config,readonly=True)
+        try:
+            selected = mq_generation(dict(config))
+        except (OSError,RuntimeError,ValueError) as failure:
+            raise RuntimeError(f'active-generation.json: {failure}. Only configured reviewers are known.') from failure
+        queue = MonitorQueue(selected,readonly=True)
         try:
             # Read active jobs and interrupted retries from one SQLite snapshot.
             queue.db.execute('BEGIN')
@@ -7038,6 +7046,10 @@ def mq_main():
             with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'w') as stream:
                 json.dump(data,stream,ensure_ascii=False,indent=2); stream.write('\n')
             result = {'configured':True,'config':str(path)}
+        elif arguments.action=='preflight':
+            result = mq_preflight(mq_base_config(path))
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0 if result['ready'] else 1
         else:
             config = mq_config(path,diagnostic=arguments.action in {'status','launcher-status'})
             if arguments.action=='launcher-status':
@@ -7089,10 +7101,6 @@ def mq_main():
                 raw['codex_project_binding'] = {**binding,'existing_threads':{}}
                 monitor_runtime_write(path,raw)
                 result = {'selected':binding,'existing_chats_changed':False}
-            elif arguments.action=='preflight':
-                result = mq_preflight(config)
-                print(json.dumps(result,ensure_ascii=False,indent=2))
-                return 0 if result['ready'] else 1
         print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0
     except (OSError,RuntimeError,ValueError,KeyError,sqlite3.Error) as failure:
