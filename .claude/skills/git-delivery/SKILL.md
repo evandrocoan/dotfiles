@@ -210,6 +210,16 @@ repeat the request.
 
 ## Prepare an issue
 
+Write descriptions and comments for the person who reported the problem. In updates, explain
+what changed, what risks remain, and what still needs to happen to close the issue. Keep
+concrete facts that help the reader assess the outcome, such as the affected packages, fixed
+versions, and whether the fix reached production.
+
+Keep implementation details, branch names, commit IDs, test counts, and pipeline progress in
+the pull or merge request or in chat. Include a technical detail in the issue only when the
+user requests it or it materially affects how the reader understands or resolves the problem.
+If a failed check blocks release, explain the impact on delivery. Skip routine status updates.
+
 For a general request to update an existing issue, record the new information in a separate note
 and identify its source when relevant. Change the description, acceptance criteria, or any other
 field only if the user explicitly requests that specific change.
@@ -252,7 +262,10 @@ change merge-request metadata.
 
 ## Report delivery
 
-Report the local branch, commit when one was created, validation performed, and
-any remote action taken. For remote delivery, include the verified acting account,
+In your reply to the user, report the local branch, any commit you created, the validation
+performed, and any remote action taken. For remote delivery, include the verified acting account,
 publication destination, and local upstream. State explicitly when changes remain
 local, uncommitted, or unpushed.
+
+Reporting requirements from this or other skills do not automatically apply to issue
+descriptions or comments. Use [Prepare an issue](#prepare-an-issue) to decide what belongs there.
