@@ -65,6 +65,22 @@ index and performs no client-state writes, so it can also be used for read-only 
 Treat this as local agent data rather than repository discovery. Never alter
 session, history, or runtime files while searching.
 
+## Explain behavior in familiar terms
+
+All agents, including reviewers and subagents, must write plainly in replies, progress updates,
+reviews, and messages to other agents. When delegating, include this guidance if the recipient
+may not inherit it.
+
+Use the terms the user and the project already use. Explain what happens, when, and why it
+matters. Distinguish known causes from guesses. Avoid invented labels, metaphors, and literal
+translations that suggest a different meaning. For example, if a rule is checked again during
+a call, describe when that happens. Calling those checks a “calendar” suggests dates.
+Explain unfamiliar technical terms on first use when they are needed.
+
+Before presenting another agent's report to the user, restate each finding in natural language
+the user understands. Preserve its identifier, evidence, consequences, uncertainty, and proposed
+change. Keep exact names, code, and direct quotations intact.
+
 ## Present questions where the user will see them
 
 Do not assume the user monitors an ongoing turn. Gather foreseeable choices about scope,
