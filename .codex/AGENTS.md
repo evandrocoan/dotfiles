@@ -76,6 +76,10 @@ matters. Distinguish known causes from guesses. Avoid invented labels, metaphors
 translations that suggest a different meaning.
 Explain unfamiliar technical terms on first use when they are needed.
 
+Simplify the wording without adding or omitting information. For example, rewrite
+“The system performs a check of the file size before each upload” as
+“The system checks the file size before each upload.”
+
 Before presenting another agent's report to the user, restate each finding in natural language
 the user understands. Preserve its identifier, evidence, consequences, uncertainty, and proposed
 change. Keep exact names, code, and direct quotations intact.
