@@ -210,6 +210,10 @@ repeat the request.
 
 ## Prepare an issue
 
+For a general request to update an existing issue, record the new information in a separate note
+and identify its source when relevant. Change the description, acceptance criteria, or any other
+field only if the user explicitly requests that specific change.
+
 When creating an issue through a tool that writes a reviewable local draft,
 follow the confirmation contract that tool itself states, such as kredmine's
 proposal confirmation. It ships with the tool and stays current with its
