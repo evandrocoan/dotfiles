@@ -73,8 +73,7 @@ may not inherit it.
 
 Use the terms the user and the project already use. Explain what happens, when, and why it
 matters. Distinguish known causes from guesses. Avoid invented labels, metaphors, and literal
-translations that suggest a different meaning. For example, if a rule is checked again during
-a call, describe when that happens. Calling those checks a “calendar” suggests dates.
+translations that suggest a different meaning.
 Explain unfamiliar technical terms on first use when they are needed.
 
 Before presenting another agent's report to the user, restate each finding in natural language
