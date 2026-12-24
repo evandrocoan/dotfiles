@@ -29,12 +29,10 @@ creating a plan, making changes, or resuming paused work. Answer using only nece
 inspection and wait for an explicit instruction to proceed. Follow any stricter rules for
 identifying and handling questions.
 
-Read the [global agent instructions](../../../.codex/AGENTS.md) if available and not already in
-context. They govern model and effort identification and selection, and choices about plans and
-reviews. Establish those prerequisites before classifying an implementation request. Read
-[model-aware routing](references/model-routing.md) for every implementation edit to apply the
-acting group's plan and review thresholds, and when recommending a model, reasoning effort, or
-reviewer. Risk and persistence shape this skill's validation and process recommendations.
+Apply available client, global and project instructions for settings and user choices. Read
+[model-aware routing](references/model-routing.md) before classifying an implementation request,
+for every implementation edit and when identifying or recommending a model, effort or reviewer.
+Apply the plan and review guidance for the acting agent, risk, persistence and any existing plan.
 
 - **Plan only:** When the user asks for a plan, asks to review or approve a plan, or explicitly
   says not to implement, inspect enough authoritative evidence to make the plan credible, offer its

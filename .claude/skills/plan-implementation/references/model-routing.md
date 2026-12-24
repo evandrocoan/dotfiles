@@ -1,12 +1,22 @@
 # Model-aware planning route
 
-Use this after applying the global client-specific model/effort rules and classifying the request,
-risk, persistence, and inherited plan. Group labels express planning and review recommendations, not a
-universal ranking of model quality or permission to skip safety checks.
+## Identify the acting agent
 
-The entrypoint's **Determine the planning mode** loads the canonical global rules for settings
-and user choices. Apply them before this routing table; this reference owns the task-specific
-recommendations, not another model-selection or approval procedure.
+Identify the current model and effort from trusted runtime metadata or, if needed, an available
+lookup verified for this client, session and agent. A delegate can use its own accepted launch
+assignment for routing. Never infer settings from a parent, inherited identifiers, defaults or
+model lists. Mark unsupported effort explicitly and label unverified user reports.
+
+- **Codex and Claude:** Briefly state known settings and the recommendation with its reason
+  at task entry. Continue authorized work even with unknown values, without asking or switching.
+- **Other clients:** Before substantive work, ask only for values still missing and wait.
+  Delegates ask the parent. If recommending a change, offer it once with the option to keep
+  the current settings and wait for the choice.
+
+Honor each explicit model, version and effort for its role without asking again. Recheck after a
+handoff, reported change or conflicting evidence. Report mismatches and use fresh runtime evidence
+for actual settings. Choosing or recommending a model does not change the running configuration
+or authorize execution or review.
 
 ## Recommend a route and ask for the user's choices
 
@@ -20,8 +30,7 @@ user decides independently whether to have a formal plan and a review, including
 | Supervised: Terra, Sonnet, Luna, Haiku | Recommend direct work and an independent result review. Ask about review; offer a plan if the user wants one. | Recommend a compact plan and independent result review. Offer each independently. |
 | Autonomous: Sol, Opus, Astra, Fable | Recommend direct work without a separate reviewer when owner and check are clear. Ask whether the user's sense of importance warrants review; offer a plan if requested. | Recommend direct work or a compact plan according to uncertainty, coordination, and the user's stakes. Recommend an independent result review and offer each independently. |
 
-When settings remain unknown under the global fallback, base the recommendation on task risk and
-persistence without assigning an unverified model group.
+When settings remain unknown, use task risk and persistence without assuming a model group.
 
 Direct work means implementation without a formal plan artifact, after the chat summary has been
 presented and explicitly approved under

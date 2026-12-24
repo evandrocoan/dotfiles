@@ -56,11 +56,15 @@ honor each explicit user choice of model and effort. Check that the selected rol
 available before assigning work. If a selected reviewer cannot run, hold its dependent phase
 until review or explicit withdrawal; do not silently substitute another reviewer.
 
-For each task, assess the lowest adequate model and effort separately for coordination,
-implementation, and any user-selected review. Do not apply the complex-work profile mechanically to
-smaller tasks: Sol medium may suffice for coordination and Sol high for an independent review when
-the task's difficulty and risk support those choices. Keep an explicitly selected model or effort,
-and verify the acting setting for each role rather than inferring it from another agent's setting.
+Follow applicable client and global instructions. Verify each agent's model and effort from its
+own runtime metadata or an available lookup tied to that client, session and agent. Never infer
+settings from defaults, inherited identifiers or another agent. Report known coordinator settings
+and the recommendation with its reason. Codex continues authorized work without prompting or
+switching even if its settings are unknown.
+
+Assess the lowest adequate model and effort separately for each role. For smaller tasks, Sol
+medium may suffice for coordination and Sol high for an independent review. Keep the coordinator's
+actual settings separate from the Claude launch request and the settings confirmed by Claude.
 
 When selected, the coordinator gives the independent reviewer the user request, applicable
 instructions and architecture records, any plan, baseline and diff without an intended verdict. The

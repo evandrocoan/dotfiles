@@ -80,31 +80,20 @@ directs you to proceed, including by choosing an option that authorizes continua
 
 ## Choose Claude's model and effort
 
-- Before launch, apply the [global model and effort choice](../../../../.codex/AGENTS.md#model-and-reasoning-effort-at-task-entry),
-  reading that canonical source if it is not already in context. Preserve each user-specified model
-  or effort. The coordinator chooses suitable supported values for any unspecified settings without
-  requiring prior explicit delegation. Briefly state the chosen configuration and its reason, then
-  continue without asking for confirmation of those unspecified settings. For complex work,
-  recommend Opus 5.5 xhigh when available. Select
-  the exact model ID for the active provider, or verify that an alias resolves to Opus 5.5; `opus` can resolve
-  to an older version.
-  For shorter work, recommend a compatible model and, when supported, effort suited to the task.
-  Consider latency, cost, and explicit user constraints without imposing a coordinator-selected
-  cost cap.
-- Check the provider's current
-  [model configuration](https://code.claude.com/docs/en/model-config) and known organization
-  restrictions for the chosen model and effort. Some models do not support effort, and a requested
-  level can be reduced by model support or an organization cap. Do not pair a model that lacks
-  effort support with a required `--effort` flag or silently replace a user-specified value. If
-  the selected setting is denied or incompatible, report the constraint and obtain the user's
-  choice.
-- Record the selected model and supported effort, or the absence of configurable effort, and why
-  that setting fits this task. Keep the requested setting distinct from what later output actually
-  confirms. Inspect structured result model usage and any warnings for model substitution;
-  reconcile an unexpected primary model before another turn. Structured output may silently clamp
-  effort and does not itself confirm the applied level. Check known caps
-  before launch, treat any known conflict as a decision to resolve, and report unconfirmed applied
-  effort as a limitation rather than claiming the requested level was observed.
+- For an authorized launch, preserve each explicit Claude model, version and effort. The
+  coordinator automatically chooses compatible values for omitted model or effort settings.
+  State the choice and reason without requesting confirmation. For complex work, recommend
+  Opus 5.5 xhigh when available. Use the exact provider ID or verify the alias resolves to the
+  intended version.
+  For shorter tasks, weigh latency, cost and user constraints without imposing a cost cap.
+- Before launch, check the provider's [model configuration](https://code.claude.com/docs/en/model-config)
+  and organization caps. Omit `--effort` on models without effort support. If an explicit setting
+  is unavailable, capped or incompatible, explain the constraint and obtain the user's choice
+  before proceeding.
+- Record the request and rationale separately from what Claude confirms for each run. Inspect
+  its structured result for primary model usage and substitution warnings. Reconcile unexpected
+  substitutions before continuing. A launch flag or structured result alone cannot confirm the
+  applied effort. Report unverified values as unknown and unsupported effort as unsupported.
 
 ## Launch and supervise implementation
 
