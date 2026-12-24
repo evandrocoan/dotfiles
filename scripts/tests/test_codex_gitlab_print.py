@@ -478,6 +478,46 @@ def test_docker_mount_probe_blocks_all_local_contexts(module,tmp_path,monkeypatc
     assert any('unix:///second.sock' in c and 'inspect' in c for c in calls)
 
 
+def test_docker_mount_probe_skips_inaccessible_external_path(module,tmp_path,monkeypatch):
+    import errno
+    import subprocess
+
+    probe=module['mq_step'].__globals__['mq_scratch_docker']
+    scratch=tmp_path/'review'
+    scratch.mkdir()
+    private_source=tmp_path/'ci-runtime'/'docker.sock'
+    mounts=[{'Type':'bind','Source':str(private_source)}]
+    original_resolve=Path.resolve
+
+    def resolve(path,**kwargs):
+        if path==private_source:
+            raise PermissionError(errno.EACCES,'Permission denied',str(path))
+        return original_resolve(path,**kwargs)
+
+    def run(args,**kwargs):
+        if 'context' in args:
+            output=json.dumps({'DockerEndpoint':'unix:///fixture.sock'})
+        elif 'ps' in args:
+            output='a'*12
+        else:
+            assert 'inspect' in args
+            output=json.dumps({'id':'a'*64,'mounts':mounts})
+        return subprocess.CompletedProcess(args,0,output,'')
+
+    monkeypatch.setattr('shutil.which',lambda name:'/fixture/docker')
+    monkeypatch.delenv('DOCKER_HOST',raising=False)
+    monkeypatch.setattr(subprocess,'run',run)
+    monkeypatch.setattr(Path,'resolve',resolve)
+
+    assert probe({'native_timeout':5},scratch) is None
+
+    alias=tmp_path/'review-alias'
+    alias.symlink_to(scratch,target_is_directory=True)
+    mounts.append({'Type':'bind','Source':str(alias)})
+    with pytest.raises(RuntimeError,match='referenced by Docker container'):
+        probe({'native_timeout':5},scratch)
+
+
 @pytest.mark.parametrize('mounts',[{},'',[{}]])
 def test_malformed_docker_mount_inventory_retains_scratch(flow,monkeypatch,mounts):
     import subprocess

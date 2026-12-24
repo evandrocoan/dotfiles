@@ -5433,8 +5433,14 @@ def mq_scratch_docker(config,path):
                 # A stopped container can be restarted, so retain even its registered bind.
                 if path.is_relative_to(source) or source.is_relative_to(path):
                     raise RuntimeError('scratch is referenced by Docker container '+identifier)
-                try:canonical = source.resolve(strict=True)
-                except FileNotFoundError:canonical = source.resolve()
+                try:
+                    try:
+                        canonical = source.resolve(strict=True)
+                    except FileNotFoundError:
+                        canonical = source.resolve()
+                except PermissionError:
+                    # The declared source is outside this scratch tree. Leave private paths alone.
+                    continue
                 if path.is_relative_to(canonical) or canonical.is_relative_to(path):
                     raise RuntimeError('scratch is referenced by Docker container '+identifier)
 
