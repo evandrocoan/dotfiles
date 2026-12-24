@@ -28,6 +28,7 @@ def desktop(tmp_path, monkeypatch):
     monkeypatch.setenv('PATH', str(tools))
     monkeypatch.setenv('DISPLAY', ':9')
     monkeypatch.setenv('LOCKER_PID', str(process.pid))
+    monkeypatch.setenv('LOCKER_SESSION', 'c9')
     monkeypatch.setenv('COMMAND_LOG', str(command_log))
     monkeypatch.setenv('LOCKER_UID', str(os.getuid()))
     monkeypatch.setenv('LOCKER_MODE', 'light')
@@ -57,6 +58,13 @@ if name == 'gdbus':
         if mode == 'light-error':
             print('Light Locker disappeared', file=sys.stderr); sys.exit(1)
         print('('+os.environ['LOCKER_ACTIVE']+',)')
+    elif 'org.freedesktop.login1.Manager.GetSessionByPID' in args:
+        assert '--system' in args and args[-1] == os.environ['LOCKER_PID'], args
+        print("(objectpath '/org/freedesktop/login1/session/"+os.environ['LOCKER_SESSION']+"',)")
+    elif 'org.freedesktop.DBus.Properties.Get' in args:
+        assert '--system' in args and args[-2:] == ['org.freedesktop.login1.Session', 'Id'], args
+        assert args[args.index('--object-path')+1] == '/org/freedesktop/login1/session/'+os.environ['LOCKER_SESSION'], args
+        print("(<'"+os.environ['LOCKER_SESSION']+"'>,)")
     else:
         raise SystemExit('unexpected bus operation')
 elif name == 'loginctl':
@@ -92,6 +100,7 @@ def calls(desktop):
 @pytest.mark.parametrize('active,locked,expected', [
     ('false','no','unlocked'), ('true','no','blank'), ('true','yes','locked'), ('false','yes','locked')])
 def test_light_locker_reads_matching_session_and_wins_over_installed_xscreensaver(desktop, monkeypatch, active, locked, expected):
+    monkeypatch.delenv('DISPLAY')
     monkeypatch.setenv('LOCKER_ACTIVE', active)
     monkeypatch.setenv('LOCKER_LOCKED', locked)
     result = monitor.get_screen_status()
@@ -139,7 +148,7 @@ def test_unrecognized_xscreensaver_response_is_unavailable(desktop, monkeypatch,
     assert error.value.status_code == 503
 
 
-@pytest.mark.parametrize('field,value', [('LOCKER_DISPLAY',':8'), ('LOCKER_LOCKED','unknown'),
+@pytest.mark.parametrize('field,value', [('LOCKER_SESSION','c8'), ('LOCKER_DISPLAY',''), ('LOCKER_LOCKED','unknown'),
                                        ('LOCKER_UID','65534'), ('LOCKER_ACTIVE','invalid')])
 def test_light_locker_does_not_use_another_or_unproven_session(desktop, monkeypatch, field, value):
     monkeypatch.setenv(field, value)
@@ -187,6 +196,7 @@ def test_query_deadline_is_bounded(desktop, monkeypatch):
 
 @pytest.mark.parametrize('query_delay', ['0', '0.4'])
 def test_real_http_route_and_notification_isolation(desktop, monkeypatch, query_delay):
+    monkeypatch.delenv('DISPLAY')
     monkeypatch.setenv('LOCKER_ACTIVE_DELAY', query_delay)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1',0));listener.listen(16)

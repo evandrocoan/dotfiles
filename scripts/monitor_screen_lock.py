@@ -45,7 +45,7 @@ def screen_query(command, deadline):
     return result.stdout.strip()
 
 
-def light_locker_owner(deadline):
+def find_light_locker(deadline):
     """Identify the running session-bus provider, rather than an installed executable."""
     bus = ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
            "--object-path", "/org/freedesktop/DBus", "--method"]
@@ -65,13 +65,16 @@ def light_locker_owner(deadline):
     match = re.fullmatch(r"\(uint32 ([1-9][0-9]*),\)", value)
     if not match:
         raise ValueError("Invalid screensaver process identity")
-    process = Path("/proc") / match[1]
+    pid = match[1]
+    process = Path("/proc") / pid
     if process.stat().st_uid != os.getuid():
         raise ValueError("Screensaver belongs to another user")
-    return owner if (process / "exe").resolve(strict=True).name == "light-locker" else None
+    if (process / "exe").resolve(strict=True).name == "light-locker":
+        return owner, pid
+    return None
 
 
-def query_light_locker(owner, deadline):
+def query_light_locker(owner, pid, deadline):
     # Pin the unique bus owner: a disappearing daemon must not activate a replacement.
     value = screen_query(["gdbus", "call", "--session", "--dest", owner,
         "--object-path", "/org/freedesktop/ScreenSaver", "--method",
@@ -83,6 +86,19 @@ def query_light_locker(owner, deadline):
                             "--no-ask-password"], deadline)
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", session):
         raise ValueError("No graphical login session")
+
+    # The monitor can start before the desktop exports DISPLAY to the user manager.
+    logind = ["gdbus", "call", "--system", "--dest", "org.freedesktop.login1", "--object-path"]
+    value = screen_query([*logind, "/org/freedesktop/login1", "--method",
+                          "org.freedesktop.login1.Manager.GetSessionByPID", pid], deadline)
+    match = re.fullmatch(r"\(objectpath '(/org/freedesktop/login1/session/[a-zA-Z0-9_]+)',\)", value)
+    if not match:
+        raise ValueError("Invalid Light Locker login session")
+    value = screen_query([*logind, match[1], "--method", "org.freedesktop.DBus.Properties.Get",
+                          "org.freedesktop.login1.Session", "Id"], deadline)
+    if value != f"(<'{session}'>,)":
+        raise ValueError("Light Locker does not belong to the graphical login session")
+
     fields = ("User", "Type", "Class", "Remote", "Display", "LockedHint")
     value = screen_query(["loginctl", "show-session", session, "--no-pager", "--no-ask-password",
                           *["--property=" + field for field in fields]], deadline)
@@ -91,7 +107,7 @@ def query_light_locker(owner, deadline):
     if (len(rows) != len(fields) or set(properties) != set(fields)
             or properties["User"] != str(os.getuid()) or properties["Type"] != "x11"
             or properties["Class"] != "user" or properties["Remote"] != "no"
-            or not os.environ.get("DISPLAY") or properties["Display"] != os.environ["DISPLAY"]
+            or not properties["Display"]
             or properties["LockedHint"] not in {"yes", "no"}):
         raise ValueError("Graphical session lock state unavailable or mismatched")
     locked = properties["LockedHint"] == "yes"
@@ -148,12 +164,15 @@ def get_screen_status():
     try:
         deadline = time.monotonic() + 1.5
         try:
-            owner = light_locker_owner(deadline)
+            locker = find_light_locker(deadline)
         except (OSError, ValueError, subprocess.SubprocessError):
             # A positive native reply can establish XScreenSaver without a working session bus.
             # Keep both exceptions in the journal if neither provider can answer.
             return query_xscreensaver(deadline)
-        return query_light_locker(owner, deadline) if owner else query_xscreensaver(deadline)
+        if locker:
+            owner, pid = locker
+            return query_light_locker(owner, pid, deadline)
+        return query_xscreensaver(deadline)
     except (OSError, ValueError, TimeoutError, subprocess.SubprocessError) as error:
         diagnostic = (getattr(error, "stderr", "") or "").strip()[:1000]
         logging.getLogger(__name__).warning("Screen query unavailable: %s; %s", error, diagnostic, exc_info=True)
