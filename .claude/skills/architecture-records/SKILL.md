@@ -8,6 +8,9 @@ description: >-
   architecture, tracing architectural invariants through code and regression protection,
   investigating whether a recurring failure is architectural, or synchronizing current
   architectural invariants into the canonical AGENTS.md and operational behavior into README.md.
+  Also use it for standalone code reviews involving architectural decisions, to assess related
+  findings and options, or to interpret user replies that establish or change those decisions,
+  even without a plan or code changes.
   Do not use for a temporary issue or merge-request checklist alone.
 ---
 
