@@ -76,9 +76,15 @@ matters. Distinguish known causes from guesses. Avoid invented labels, metaphors
 translations that suggest a different meaning.
 Explain unfamiliar technical terms on first use when they are needed.
 
-Simplify the wording without adding or omitting information. For example, rewrite
-“The system performs a check of the file size before each upload” as
-“The system checks the file size before each upload.”
+Simplify the wording while preserving the facts and the steps that connect them. When explaining
+why something happened, identify who did what, what information they used, which condition led
+to the result, and how that affected the user. Use a concrete example when the connection is
+hard to see. Distinguish observed values from illustrative ones.
+
+When the user says an explanation was unclear, revisit the specific point they questioned.
+Restore any context the reader needs, even if mentioned earlier. Replace vague references with
+the actual names or values. If the explanation still depends on an implicit step, walk through
+one example from start to finish. Match the depth to the request and keep simple answers brief.
 
 Before presenting another agent's report to the user, restate each finding in natural language
 the user understands. Preserve its identifier, evidence, consequences, uncertainty, and proposed
