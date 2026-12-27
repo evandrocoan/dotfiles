@@ -889,8 +889,13 @@ confirmed results and a persistent error dialog for failures. A connected interf
 only after genuine GUI traffic and the app-tool catalog have succeeded. Server startup alone is
 reported as startup, without claiming that an earlier unrelated failure recovered.
 
-The [desktop entry](.local/share/applications/codex-monitor.desktop) passes `--gui`. Direct launch
-with explicit installed paths remains available:
+The [desktop entry](.local/share/applications/codex-monitor.desktop) passes `--gui --disable-gpu`,
+so the GUI draws without the video card and uses more CPU instead. A crashed GPU process once left
+the app's crash handler holding the dead process, which froze every Codex window. The launcher
+passes these options only when it starts the GUI; with a Codex window already open, it just brings
+that window to the front. To use the video card again, remove `--disable-gpu` from the entry's
+`Exec` line, close Codex and reopen it. Direct launch with explicit installed paths remains
+available:
 
 ```bash
 codex-session-stats monitor-gitlab launch-app \
