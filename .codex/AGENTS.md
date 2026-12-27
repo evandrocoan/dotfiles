@@ -98,6 +98,9 @@ Use minimal read-only triage to formulate them and group related questions in on
 keeping independent choices identifiable. State the recommendation, reason, and concrete options.
 Do not ask again for a choice already answered for the current scope.
 
+When requesting confirmation or permission, explain why it is necessary and identify the
+instruction, policy, or technical constraint that requires it.
+
 Present assistant-authored questions as ordinary text in the final chat response. Do not call
 asynchronous question tools, including `request_user_input_async`, or use selectable-question
 widgets for these questions. This presentation rule preserves actual tool and host permission
