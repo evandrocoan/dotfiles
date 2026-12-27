@@ -262,9 +262,12 @@ def quiescent(authority, *, client_executables, consumer_scripts, allowed_reader
             arguments = [os.fsdecode(value) for value in (entry / 'cmdline').read_bytes().split(b'\0') if value]
             # Executable basenames alone never identify a client. Resolve the actual
             # executable, with a command-line prefilter for unreadable identities.
+            # Chromium rewrites its argv into one space-joined title, such as
+            # "/usr/lib/chatgpt/ChatGPT --disable-gpu"; also check the program before its options.
+            programs = arguments[:1] + [arguments[0].split(' --')[0]] if len(arguments) == 1 else arguments[:1]
             possible = (any(value in script_paths for value in arguments)
                         or any(Path(value).name in {Path(p).name for p in executable_paths}
-                               for value in arguments[:1]))
+                               for value in programs))
             try:
                 executable = str((entry / 'exe').resolve(strict=True))
             except PermissionError:

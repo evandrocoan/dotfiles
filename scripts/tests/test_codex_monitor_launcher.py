@@ -1157,6 +1157,7 @@ def test_gui_inventory_recognizes_chromium_title_with_application_options(launch
         Entry(5, b'/installed/ChatGPT --disable-gpu\0'),
         Entry(6, b'/installed/ChatGPT\0--disable-gpu\0'),
         Entry(7, b'/installed/ChatGPTX --disable-gpu\0'),
+        Entry(8, b'/opt/My App/ChatGPT --disable-gpu\0'),
     ]
     namespace = launcher['gui_processes'].__globals__
     original_path = Path
@@ -1166,8 +1167,8 @@ def test_gui_inventory_recognizes_chromium_title_with_application_options(launch
     def process(pid):
         authenticated.append(pid); return {'pid': pid, 'birth': 'fixture', 'exe': str(app), 'parent': 9}
     monkeypatch.setitem(namespace, 'monitor_process', process)
-    assert [gui['pid'] for gui in launcher['gui_processes'](app)] == [5, 6]
-    assert authenticated == [5, 6]
+    assert [gui['pid'] for gui in launcher['gui_processes'](app)] == [5, 6, 8]
+    assert authenticated == [5, 6, 8]
 
 
 GUI_FIXTURE = '''import json, os, subprocess, sys

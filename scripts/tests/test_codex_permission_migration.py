@@ -457,6 +457,42 @@ def test_real_client_process_denies_quiescence_even_without_native_records(migra
         migration.quiescent(owner, client_executables=[sys.executable], consumer_scripts=[])
 
 
+@pytest.mark.parametrize('suffix', [b' --disable-gpu\0', b'\0--disable-gpu\0'],
+                         ids=['chromium-title', 'nul-argv'])
+def test_unreadable_gui_identity_with_options_denies_quiescence(migration, shape, monkeypatch, suffix):
+    # Chromium rewrites the GUI's argv into one space-joined title; options must not hide it.
+    home, _, target, _ = shape
+    runtime = home.parent / 'run'
+    runtime.mkdir(mode=0o700)
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(runtime))
+    alias = home / 'app-server-control/app-server-control.sock'
+    config = {'codex_home': str(home), '_socket_alias': str(alias), 'socket': str(alias),
+              'queue_file': str(home.parent / 'queue.sqlite3'),
+              'state_file': str(home.parent / 'state/state.sqlite3')}
+    gui = home.parent / 'installed/ChatGPT'
+    gui.parent.mkdir()
+    gui.write_bytes(b'fixture GUI executable')
+    class Unreadable:
+        def resolve(self, strict):raise PermissionError('fixture unreadable executable')
+    class Entry:
+        def __init__(self, pid, cmdline):self.name, self.cmdline = str(pid), cmdline
+        def stat(self):return type('Status', (), {'st_uid': os.getuid()})()
+        def __truediv__(self, name):
+            if name == 'cmdline':return type('Field', (), {'read_bytes': lambda _: self.cmdline})()
+            assert name == 'exe'
+            return Unreadable()
+    entries = [Entry(4, b'/usr/lib/systemd/systemd --user\0')]
+    original_path = migration.Path
+    monkeypatch.setattr(migration, 'Path', lambda value: type('Proc', (), {'iterdir': lambda _: iter(entries)})()
+                        if str(value) == '/proc' else original_path(value))
+    with migration.MonitorColdStart(config, [sys.executable]) as owner:
+        migration.quiescent(owner, client_executables=[gui], consumer_scripts=[])
+        entries.append(Entry(5, os.fsencode(gui) + suffix))
+        with pytest.raises(RuntimeError, match='could not read the identity of a possible consumer'):
+            migration.quiescent(owner, client_executables=[gui], consumer_scripts=[])
+    assert target.read_bytes() == SOURCE
+
+
 def test_new_git_root_marker_and_auth_change_invalidate_seal(migration, shape):
     home, work, _, report = shape
     sealed = migration.inventory(home, [work], [report], {'requirements': None})
