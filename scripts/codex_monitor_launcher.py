@@ -1056,6 +1056,11 @@ def gui_processes(app):
                 if (entry / 'comm').read_text().strip() != app.name:
                     continue
                 raise RuntimeError('Could not verify the already running Codex application.') from error
+            if len([word for word in arguments if word]) == 1:
+                # Chromium rewrites its argv into one space-joined title, such as
+                # "/usr/lib/chatgpt/ChatGPT --disable-gpu"; split it only at option boundaries.
+                program, *options = arguments[0].split(b' --')
+                arguments = [program] + [b'--' + option for option in options]
             if (not arguments[0] or Path(os.fsdecode(arguments[0])).name != app.name
                     or any(word.startswith(b'--type=') for word in arguments)):
                 continue
